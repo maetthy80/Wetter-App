@@ -198,8 +198,8 @@ const tests = {
         }
         out[name] = n ? Math.hypot(sx / n - want[0], sy / n - want[1]) * 40075 * Math.cos((33.9 * Math.PI) / 180) / world : null;
       }
-      const g = document.querySelector('canvas.radar-gaps'); const gd = g.getContext('2d').getImageData(0, 256, 512, 1).data;
-      return { out, west: gd[3], east: gd[511 * 4 + 3] };
+      const g = document.querySelector('canvas.radar-gaps'); const gd = g.getContext('2d').getImageData(0, g.height >> 1, g.width, 1).data;
+      return { out, west: gd[3], east: gd.at(-1) };
     }, spots);
     for (const [name, km] of Object.entries(res.out)) assert.ok(km !== null && km < 1, `${name} liegt ${km} km daneben`);
     assert.ok(res.west === 0 && res.east > 100, 'graue Fläche nur ohne Radar');

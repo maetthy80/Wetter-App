@@ -1,5 +1,5 @@
 // Hält nur die App selbst offline bereit. Wetterdaten speichert die App getrennt, damit ihr Alter immer stimmt.
-const CACHE = 'wetter-app-shell-v12';
+const CACHE = 'wetter-app-shell-v13';
 const FILES = ['./', './manifest.webmanifest', './css/app.css', './vendor/leaflet/leaflet.css', './vendor/leaflet/leaflet.js',
   './js/app.js', './js/astro.js', './js/sky-view.js', './js/alerts.js', './js/forecast.js', './js/dwd.js', './js/map.js', './js/wind-data.js', './js/wind-view.js', './js/places.js', './js/projection.js', './js/radar-data.js', './js/radar-abroad.js', './js/radar-motion.js', './js/motion-worker.js', './js/radar-view.js',
   './js/store.js', './js/time.js', './js/weather.js', './icons/icon.svg', './icons/icon-192.png', './icons/apple-touch-icon.png'];

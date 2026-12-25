@@ -83,7 +83,8 @@ function decode(data) {
 }
 
 /** Nachschlagetabelle wie buildLookup für das DWD-Raster. Bildpunkte ohne Radar haben den Index -1. */
-export function lookupFor({ n, bounds }, covered, width = 512) {
+export function lookupFor({ n, bounds }, covered) {
+  const width = n * Math.max(1, Math.round(400 / n)); // ganze Bildpunkte je Rasterfeld: gleichmäßig und schnell genug für die Animation
   const size = width * width;
   const [index, col, row] = [new Int32Array(size), new Float32Array(size), new Float32Array(size)];
   for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
