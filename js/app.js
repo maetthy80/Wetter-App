@@ -1,0 +1,445 @@
+import { alertState, alertsUrl, parseAlerts } from './alerts.js';
+import { buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
+import { parseRadar, radarUrl } from './radar-data.js';
+import { RadarView } from './radar-view.js';
+import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
+import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
+import { icon, weatherText, windArrow, windFrom } from './weather.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const int = (v) => (v === null || v === undefined ? '–' : String(Math.round(v) || 0).replace('-', '−'));
+const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const mm = (v) => (v === null ? '–' : v === 0 ? '0' : v >= 9.95 ? String(Math.round(v)) : nf1.format(v));
+
+// ---------- Orte ----------
+let places = read('places', []).filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && p.id);
+let activeId = read('active');
+const active = () => places.find((p) => p.id === activeId) ?? places[0] ?? null;
+
+function savePlaces() {
+  const ok = write('places', places) && write('active', activeId);
+  if (!ok) toast('Orte konnten nicht gespeichert werden. Ist der private Modus aktiv?');
+  // Daten gelöschter Orte entfernen
+  const keep = new Set(places.map(placeKey));
+  for (const k of storedKeys()) {
+    const m = /^(forecast|alerts):(.+)$/.exec(k);
+    if (m && !keep.has(m[2])) drop(k);
+  }
+}
+
+function selectPlace(place) {
+  const i = places.findIndex((p) => p.id === place.id);
+  if (i >= 0) places[i] = place; else if (place.id === 'gps') places.unshift(place); else places.push(place);
+  activeId = place.id;
+  savePlaces();
+  navigator.storage?.persist?.().catch(() => {});
+}
+
+// ---------- Dienste ----------
+const onChange = (place) => {
+  const p = active();
+  if (!p || placeKey(place) !== placeKey(p)) return;
+  // Für GPS-Orte kennt nur der Warndienst den Namen der Gemeinde
+  const cell = p.id === 'gps' && alerts.get(p)?.data?.cell;
+  if (cell && p.name !== cell) { p.name = cell; savePlaces(); }
+  render();
+};
+const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
+const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
+const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
+
+function refresh(force = false) {
+  const p = active();
+  if (!p) return;
+  forecast.load(p, force);
+  alerts.load(p, force);
+  if (route().view === 'radar') radar.load(p, force); // Radar nur laden, wenn es zu sehen ist
+}
+
+const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? DEFAULT_TZ;
+
+// ---------- Navigation über die Adresse (#/…), damit die Zurück-Geste funktioniert ----------
+function route() {
+  const h = location.hash;
+  const day = /^#\/tag\/(\d{4}-\d{2}-\d{2})$/.exec(h);
+  if (h === '#/orte' || !active()) return { view: 'places' };
+  if (day) return { view: 'day', day: day[1] };
+  if (h === '#/radar') return { view: 'radar' };
+  return { view: 'home' };
+}
+let depth = 0; // Schritte innerhalb der App, sonst würde "Zurück" die App verlassen
+let homeScroll = 0;
+let lastRoute = null;
+let scrollToNow = false; // Tagesansicht soll einmal zur aktuellen Stunde springen
+let routing = false;
+
+function go(hash, replace = false) {
+  if (replace) { history.replaceState(history.state, '', hash); onRoute(); } else location.hash = hash;
+}
+function goBack() { if (depth > 0) history.back(); else go('#/', true); }
+
+window.addEventListener('hashchange', () => {
+  if (history.state?.depth === undefined) history.replaceState({ depth: depth + 1 }, '');
+  onRoute();
+});
+
+function onRoute() {
+  depth = history.state?.depth ?? 0;
+  if (lastRoute?.view === 'home') homeScroll = lastScroll;
+  const r = route();
+  const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
+  if (r.view !== 'radar') radarView?.stop();
+  scrollToNow = r.view === 'day' && changed;
+  lastRoute = r;
+  routing = true;
+  render();
+  routing = false;
+  if (changed) {
+    if (r.view === 'home') scrollTo(0, homeScroll);
+    else if (!(r.view === 'day' && scrollDayToNow())) scrollTo(0, 0);
+    $('main').focus({ preventScroll: true });
+  }
+  refresh();
+}
+let lastScroll = 0;
+addEventListener('scroll', () => { if (lastRoute?.view === 'home') lastScroll = scrollY; }, { passive: true });
+
+// ---------- Darstellung ----------
+let radarView = null;
+const openAlerts = new Set();
+
+function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el.lastHtml = html; return true; } return false; }
+
+function render() {
+  const r = route();
+  const p = active();
+  for (const v of ['home', 'day', 'radar', 'places']) $(`view-${v}`).hidden = v !== r.view;
+  for (const a of document.querySelectorAll('[data-nav]')) {
+    const on = a.dataset.nav === (r.view === 'day' ? 'home' : r.view);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  $('nav').hidden = !p;
+  document.body.classList.toggle('is-radar', r.view === 'radar');
+  renderTop(r, p);
+  if (r.view === 'home') renderHome(p);
+  if (r.view === 'day') renderDay(p, r.day);
+  if (r.view === 'places') renderPlaces();
+  if (r.view === 'radar') {
+    radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
+    radarView.update(p, radar.get(p), tzOf(p));
+  }
+}
+
+function renderTop(r, p) {
+  let html;
+  if (r.view === 'places') html = '<h1>Orte</h1>';
+  else {
+    const title = `<h1><a href="#/orte" class="place">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}<span aria-hidden="true" class="chev">▾</span></a></h1>`;
+    html = (r.view === 'day' ? '<button type="button" class="back" data-act="back" aria-label="Zurück zur Übersicht">‹</button>' : '') + title;
+    if (r.view !== 'home') html += alertBadge(p);
+  }
+  setHtml($('top'), html);
+}
+
+/** Kurzhinweis auf Warnungen in Tages- und Radaransicht */
+function alertBadge(p) {
+  const s = alertState(alerts.get(p), nowSec());
+  if (s.kind === 'none' || s.kind === 'uncovered' || (s.kind === 'checking' && !s.list.length)) return '';
+  if (!s.list.length) return '<a class="badge unknown" href="#/">Warnungen unbekannt</a>';
+  return `<a class="badge lv${s.list[0].level}" href="#/">⚠ ${s.list.length === 1 ? '1 Warnung' : `${s.list.length} Warnungen`}</a>`;
+}
+
+const retryBtn = (what) => `<button type="button" class="link" data-act="retry" data-what="${what}">Erneut versuchen</button>`;
+const dwdLink = '<a href="https://www.dwd.de/DE/wetter/warnungen_gemeinden/warnWetter_node.html" target="_blank" rel="noopener">Warnungen beim DWD ansehen</a>';
+
+function alertsHtml(p, now) {
+  const s = alertState(alerts.get(p), now);
+  const e = alerts.get(p);
+  const where = s.cell ? ` für ${esc(s.cell)}` : '';
+  let head = '';
+  if (s.kind === 'uncovered') head = '<p class="notice">Für diesen Ort gibt es keine DWD-Warnungen. Der DWD warnt nur für Deutschland.</p>';
+  if (s.kind === 'failed') {
+    const old = s.at === null ? '' : s.list.length ? ` Unten steht der letzte bekannte Stand (${age(s.at, now)}).`
+      : ` Bei der letzten erfolgreichen Abfrage (${age(s.at, now)}) lag keine jetzt noch gültige Warnung vor. Das kann überholt sein.`;
+    head = `<div class="notice bad" role="alert"><strong>Warnungen konnten nicht geprüft werden.</strong> ${esc(e.error.message)}. Es ist unbekannt, ob aktuell Warnungen gelten.${old}<br>${retryBtn('alerts')} · ${dwdLink}</div>`;
+  }
+  if (s.kind === 'checking') {
+    head = `<p class="notice">Warnungen werden geprüft …${s.at && s.list.length ? ` Unten steht der Stand ${age(s.at, now)}.` : ''}</p>`;
+  }
+  if (s.kind === 'none') head = `<p class="allclear"><span aria-hidden="true">✓</span> Keine amtlichen Warnungen${where} <small>DWD, geprüft ${age(s.at, now)}</small></p>`;
+  const cards = s.list.map((a) => {
+    const began = a.start === null || a.start <= now;
+    const period = `${a.start === null ? '' : began ? `seit ${dateTime(a.start, DEFAULT_TZ, now)}` : `ab ${dateTime(a.start, DEFAULT_TZ, now)}`}${
+      a.end === null ? ', Ende offen' : ` bis ${endTime(a.end, DEFAULT_TZ, now)}`}`;
+    return `<details class="alert lv${a.level}" data-alert="${esc(a.id)}"${openAlerts.has(a.id) ? ' open' : ''}>
+      <summary><span class="lvl">${esc(a.label)}</span><strong>${esc(a.title)}</strong><span class="period">${period} Uhr</span><span class="more"></span></summary>
+      ${a.description ? `<h3>Beschreibung</h3><p>${esc(a.description.trim())}</p>` : ''}
+      <h3>Verhaltenshinweis</h3><p>${a.instruction ? esc(a.instruction.trim()) : 'Der DWD hat zu dieser Warnung keinen Hinweis veröffentlicht.'}</p></details>`;
+  }).join('');
+  const foot = s.kind === 'active' ? `<p class="stand">Deutscher Wetterdienst${where}, geprüft ${age(s.at, now)}</p>` : '';
+  return `<section aria-label="Amtliche Warnungen">${head}${cards}${foot}</section>`;
+}
+
+function forecastNotice(p, now) {
+  const e = forecast.get(p);
+  if (e?.error) {
+    return `<div class="notice bad" role="alert"><strong>Vorhersage konnte nicht geladen werden.</strong> ${esc(e.error.message)}. ${
+      e.data ? `Du siehst Daten von ${dateTime(e.at, tzOf(p), now)} Uhr (${age(e.at, now)}).` : 'Es sind keine älteren Daten gespeichert.'}<br>${retryBtn('forecast')}</div>`;
+  }
+  if (e?.data && now - e.at > 2 * 3600) return `<p class="notice">Daten sind ${age(e.at, now)} geladen worden${e.loading ? ', werden aktualisiert …' : `. ${retryBtn('forecast')}`}</p>`;
+  if (!e?.data) return '<p class="notice">Vorhersage wird geladen …</p>';
+  return '';
+}
+
+function tzNote(p, now) {
+  const tz = tzOf(p);
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return time(now, tz) === time(now, here) && dayKey(now, tz) === dayKey(now, here) ? '' :
+    `<p class="stand">Alle Wetterzeiten in Ortszeit, dort ist es jetzt ${time(now, tz)} Uhr.</p>`;
+}
+
+const SOURCES = `<footer class="sources">
+  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
+  <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
+  <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
+</footer>`;
+
+function renderHome(p) {
+  const now = nowSec();
+  const e = forecast.get(p);
+  let html = alertsHtml(p, now) + forecastNotice(p, now);
+  if (e?.data) {
+    const c = currentWeather(e.data, now);
+    const days = buildDays(e.data, now);
+    if (c) {
+      html += `<section class="card now" aria-label="Aktuelles Wetter">
+        ${icon(c.code, c.isDay, 'big')}
+        <div><div class="temp">${int(c.temp)}°</div></div>
+        <div class="desc"><strong>${weatherText(c.code)}</strong>${c.feels === null ? '' : `<br>gefühlt ${int(c.feels)}°`}</div>
+        <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
+          <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
+          ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}</dl>
+        <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)}</p></section>`;
+    }
+    if (days.length) {
+      const lo = Math.min(...days.map((d) => d.min ?? Infinity));
+      const span = Math.max(1, Math.max(...days.map((d) => d.max ?? -Infinity)) - lo);
+      const today = dayKey(now, e.data.tz);
+      html += `<section aria-label="7-Tage-Übersicht"><h2>${days.length === 7 ? '7 Tage' : `${days.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${days.map((d) => `
+        <li><a href="#/tag/${d.key}">
+          <span class="d-name"><strong>${dayName(d.key, today)}</strong><small>${dayDate(d.key)}</small></span>
+          ${icon(d.code, true)}
+          <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small></span>
+          <span class="d-min">${int(d.min)}°</span>
+          <span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>
+          <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`).join('')}</ul></section>`;
+    } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
+    html += tzNote(p, now);
+  }
+  setHtml($('view-home'), html + SOURCES);
+}
+
+const rainClass = (v) => (v === null || v < 0.1 ? '' : v < 1 ? ' r1' : v < 4 ? ' r2' : ' r3');
+const gustClass = (v) => (v === null || v < 50 ? '' : v < 75 ? ' g1' : ' g2');
+
+function renderDay(p, key) {
+  const now = nowSec();
+  const e = forecast.get(p);
+  let html = forecastNotice(p, now);
+  if (e?.data) {
+    const { tz } = e.data;
+    const days = buildDays(e.data, now);
+    const i = days.findIndex((d) => d.key === key);
+    if (i < 0) {
+      html += `<p class="notice">Für ${dayDateLong(key)} liegt keine Vorhersage mehr vor.</p><p><button type="button" class="btn" data-act="back">Zur Übersicht</button></p>`;
+    } else {
+      const d = days[i];
+      const today = dayKey(now, tz);
+      const cur = hourAt(e.data, now);
+      const labels = d.hours.map((h) => time(h.t, tz));
+      const nav = (to, dir, label) => (to ? `<a class="round" href="#/tag/${to.key}" data-act="day" aria-label="${label}: ${dayDateLong(to.key)}">${dir}</a>` : '<span class="round" aria-hidden="true"></span>');
+      const rel = dayName(d.key, today, true);
+      html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
+          <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h${
+          d.sun?.rise && d.sun?.set ? `<br>Sonne ${time(d.sun.rise, tz)} bis ${time(d.sun.set, tz)} Uhr` : ''}</p>
+        <table class="hours"><thead>
+          <tr><th scope="col" rowspan="2">Uhr</th><th scope="col" rowspan="2"><span class="sr">Wetter</span></th><th scope="col" rowspan="2">Temp.</th>
+            <th scope="colgroup" colspan="2" class="grp">Regen</th><th scope="colgroup" colspan="2" class="grp">Wind km/h</th></tr>
+          <tr><th scope="col" class="grp">Risiko</th><th scope="col">mm</th><th scope="col" class="grp">Mittel</th><th scope="col">Böen</th></tr></thead><tbody>${
+        d.hours.map((h, n) => {
+          const twice = labels.indexOf(labels[n]) !== labels.lastIndexOf(labels[n]);
+          const isNow = cur && h.t === cur.t;
+          return `<tr class="${isNow ? 'is-now' : h.t < now ? 'past' : ''}${rainClass(h.mm)}"${isNow ? ' aria-current="time"' : ''}>
+            <th scope="row">${labels[n]}${twice ? `<small>${esc(tzShort(h.t, tz))}</small>` : ''}${isNow ? '<small>jetzt</small>' : ''}</th>
+            <td class="ic">${icon(h.code, h.isDay)}</td><td class="t">${int(h.temp)}°</td>
+            <td class="grp p">${h.prob === null ? '–' : `${int(h.prob)}<i>%</i>`}</td><td class="m">${mm(h.mm)}</td>
+            <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>`;
+        }).join('')}</tbody></table>
+        <p class="stand">Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur und Wind zu Beginn, Regen, Böen und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>
+        <p class="stand">Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
+    }
+  }
+  setHtml($('view-day'), html);
+  if (scrollToNow && !routing) scrollDayToNow(); // Daten kamen erst nach dem Öffnen
+}
+
+function scrollDayToNow() {
+  const table = $('view-day').querySelector('table');
+  if (!table || !scrollToNow) return false;
+  scrollToNow = false;
+  const row = table.querySelector('.is-now');
+  if (!row || row.rowIndex < 7) return false;
+  const top = row.getBoundingClientRect().top + scrollY - $('top').offsetHeight - table.tHead.offsetHeight - 2.2 * row.offsetHeight;
+  scrollTo(0, top);
+  return true;
+}
+
+// ---------- Orte: Suche, GPS, Liste ----------
+const search = { text: '', results: null, message: '', seq: 0, timer: 0 };
+let gpsBusy = false;
+let gpsMessage = '';
+
+function renderPlaces() {
+  const root = $('view-places');
+  if (!root.firstElementChild) {
+    root.innerHTML = `<div id="welcome"></div>
+      <form id="search" role="search"><label for="q">Ort oder Postleitzahl suchen</label>
+        <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg"></form>
+      <div id="results" aria-live="polite"></div>
+      <button type="button" class="btn" data-act="gps" id="gps">◎ Meinen Standort verwenden</button>
+      <div id="gps-msg" role="status"></div><div id="saved"></div>${SOURCES}`;
+    $('q').addEventListener('input', () => {
+      search.text = $('q').value;
+      clearTimeout(search.timer);
+      search.timer = setTimeout(runSearch, 350);
+    });
+    $('search').addEventListener('submit', (ev) => { ev.preventDefault(); clearTimeout(search.timer); runSearch(); });
+  }
+  setHtml($('welcome'), places.length ? '' : '<p class="hello"><strong>Willkommen!</strong> Suche deinen Ort oder nutze deinen Standort. Gespeichert wird nur auf diesem Gerät.</p>');
+  $('gps').disabled = gpsBusy;
+  setHtml($('gps-msg'), gpsBusy ? '<p class="notice">Standort wird ermittelt …</p>' : gpsMessage ? `<p class="notice bad">${esc(gpsMessage)}</p>` : '');
+  setHtml($('results'), search.message ? `<p class="notice">${esc(search.message)}</p>` : search.results ? `<ul class="card list">${search.results.map((r, i) =>
+    `<li><button type="button" data-act="add" data-i="${i}"><strong>${esc(r.name)}</strong><small>${esc(r.region)}</small></button></li>`).join('')}</ul>` : '');
+  setHtml($('saved'), places.length ? `<h2>Gespeicherte Orte</h2><ul class="card list">${places.map((p) => `<li>
+    <button type="button" data-act="pick" data-id="${esc(p.id)}"${p.id === active()?.id ? ' aria-current="true"' : ''}><strong>${p.id === 'gps' ? '◎ ' : ''}${esc(p.name)}</strong><small>${
+      p.id === 'gps' ? `Mein Standort, bestimmt ${age(p.at, nowSec())}` : esc(p.region)}</small></button>
+    <button type="button" class="del" data-act="del" data-id="${esc(p.id)}" aria-label="${esc(p.name)} entfernen">✕</button></li>`).join('')}</ul>` : '');
+}
+
+async function runSearch() {
+  const q = search.text.trim();
+  const seq = ++search.seq;
+  if (q.length < 2) { search.results = null; search.message = ''; return renderPlaces(); }
+  try {
+    const json = await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 10, language: 'de', format: 'json' })}`);
+    if (seq !== search.seq) return; // inzwischen wurde weitergetippt
+    search.results = (json.results ?? []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)).map((r) => ({
+      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone,
+      region: [...new Set([r.admin3, r.admin2, r.admin1, r.country].filter((x) => x && x !== r.name))].slice(-3).join(', '),
+    }));
+    search.message = search.results.length ? '' : `Kein Ort zu „${q}“ gefunden.`;
+    if (!search.results.length) search.results = null;
+  } catch (e) {
+    if (seq !== search.seq) return;
+    search.results = null;
+    search.message = `Die Ortssuche ist nicht verfügbar. ${e.message}. Bitte später erneut versuchen.`;
+  }
+  renderPlaces();
+}
+
+const position = () => new Promise((ok, no) => {
+  if (!navigator.geolocation) no(new Error('Dieses Gerät unterstützt keine Standortbestimmung.'));
+  else navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 });
+});
+const gpsError = (e) => ({
+  1: 'Der Zugriff auf den Standort ist nicht erlaubt. Bitte in den Einstellungen des Handys für diesen Browser oder diese App freigeben, oder den Ort suchen.',
+  2: 'Der Standort ist gerade nicht verfügbar.',
+  3: 'Die Standortbestimmung hat zu lange gedauert. Bitte erneut versuchen.',
+}[e.code] ?? e.message);
+
+async function useGps() {
+  gpsBusy = true;
+  gpsMessage = '';
+  render();
+  try {
+    await updateGps();
+    gpsBusy = false;
+    go('#/');
+    onRoute();
+  } catch (e) { gpsBusy = false; gpsMessage = gpsError(e); render(); }
+}
+
+async function updateGps() {
+  const { coords } = await position();
+  const lat = Number(coords.latitude.toFixed(3)); // rund 100 m genau reicht und schont die Privatsphäre
+  const lon = Number(coords.longitude.toFixed(3));
+  const old = places.find((p) => p.id === 'gps');
+  const moved = !old || Math.abs(old.lat - lat) > 0.005 || Math.abs(old.lon - lon) > 0.005;
+  selectPlace(moved ? { id: 'gps', name: 'Mein Standort', region: '', lat, lon, at: nowSec() } : { ...old, at: nowSec() });
+}
+
+/** Beim Öffnen und Zurückkehren den Standort still nachführen; bei Fehler bleibt der letzte Standort sichtbar. */
+async function followGps() {
+  const p = active();
+  if (p?.id !== 'gps' || nowSec() - p.at < 300) return;
+  try {
+    await updateGps();
+    render();
+    refresh();
+  } catch (e) { toast(`${gpsError(e)} Du siehst den Standort von ${age(p.at, nowSec())}.`); }
+}
+
+function toast(text) {
+  $('live').textContent = text;
+  $('live').classList.add('toast');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $('live').classList.remove('toast'); $('live').textContent = ''; }, 7000);
+}
+
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const { act } = el.dataset;
+  if (act === 'back') goBack();
+  if (act === 'retry') (el.dataset.what === 'alerts' ? alerts : forecast).load(active(), true);
+  if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
+  if (act === 'gps') useGps();
+  if (act === 'add') {
+    selectPlace(search.results[Number(el.dataset.i)]);
+    Object.assign(search, { text: '', results: null, message: '' });
+    $('q').value = '';
+    go('#/'); onRoute();
+  }
+  if (act === 'pick') { activeId = el.dataset.id; savePlaces(); homeScroll = lastScroll = 0; go('#/'); onRoute(); followGps(); }
+  if (act === 'del') {
+    const p = places.find((x) => x.id === el.dataset.id);
+    if (p && confirm(`${p.name} entfernen?`)) {
+      places = places.filter((x) => x !== p);
+      if (activeId === p.id) activeId = places[0]?.id ?? null;
+      savePlaces(); render(); refresh();
+    }
+  }
+});
+document.addEventListener('toggle', (ev) => {
+  const id = ev.target.dataset?.alert;
+  if (id) { if (ev.target.open) openAlerts.add(id); else openAlerts.delete(id); }
+}, true);
+
+// ---------- Start und Aktualisierung ----------
+// Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
+setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) radarView?.stop(); else { render(); refresh(); followGps(); } });
+addEventListener('online', () => refresh(true));
+addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });
+
+(async () => {
+  if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
+  const p = active();
+  if (p) await Promise.all([forecast.restore(p), alerts.restore(p)]);
+  onRoute();
+  followGps();
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

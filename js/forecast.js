@@ -1,0 +1,101 @@
+// Vorhersage von Open-Meteo: Adresse bauen, Antwort prüfen, Stunden zu Tagen gruppieren.
+import { DEFAULT_TZ, addDays, dayKey, isValidTz } from './time.js';
+
+export const DAYS_SHOWN = 7;
+
+export function forecastUrl({ lat, lon }) {
+  const q = new URLSearchParams({
+    latitude: lat, longitude: lon,
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    daily: 'sunrise,sunset',
+    timezone: 'auto',
+    timeformat: 'unixtime', // eindeutige Zeitpunkte, auch bei der Zeitumstellung
+    forecast_days: DAYS_SHOWN + 1, // ein Tag Reserve
+  });
+  return `https://api.open-meteo.com/v1/forecast?${q}`;
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * Open-Meteo gibt Regenmenge, Regenwahrscheinlichkeit und Böen für die VERGANGENE Stunde an.
+ * Hier werden sie um eine Stunde verschoben, damit die Zeile "14:00" für 14 bis 15 Uhr gilt.
+ * Das Wettersymbol wandert mit, damit es zur Regenmenge passt.
+ */
+export function parseForecast(json) {
+  const h = json?.hourly;
+  if (!Array.isArray(h?.time) || h.time.length < 2 || !Array.isArray(h.temperature_2m) || typeof h.time[0] !== 'number') {
+    throw new Error('Unerwartete Antwort des Vorhersagedienstes');
+  }
+  const at = (name, i) => num(h[name]?.[i]);
+  const hours = [];
+  for (let i = 0; i < h.time.length - 1; i++) {
+    hours.push({
+      t: h.time[i],
+      temp: at('temperature_2m', i),
+      isDay: at('is_day', i) !== 0,
+      wind: at('wind_speed_10m', i),
+      dir: at('wind_direction_10m', i),
+      code: at('weather_code', i + 1),
+      prob: at('precipitation_probability', i + 1),
+      mm: at('precipitation', i + 1),
+      gust: at('wind_gusts_10m', i + 1),
+    });
+  }
+  const c = json.current;
+  const current = typeof c?.time === 'number' ? {
+    t: c.time, temp: num(c.temperature_2m), feels: num(c.apparent_temperature), humidity: num(c.relative_humidity_2m),
+    isDay: c.is_day !== 0, code: num(c.weather_code), wind: num(c.wind_speed_10m), dir: num(c.wind_direction_10m), gust: num(c.wind_gusts_10m),
+  } : null;
+  const sun = (json.daily?.sunrise ?? []).map((rise, i) => ({ rise: num(rise), set: num(json.daily.sunset?.[i]) }));
+  return { tz: isValidTz(json.timezone) ? json.timezone : DEFAULT_TZ, hours, current, sun };
+}
+
+const values = (hours, key) => hours.map((h) => h[key]).filter((v) => v !== null);
+const max = (list) => (list.length ? Math.max(...list) : null);
+const min = (list) => (list.length ? Math.min(...list) : null);
+
+/** Symbol des Tages: bei Regen das kräftigste Wetter, sonst der häufigste Himmel am Tag. */
+export function dayCode(hours) {
+  const wet = hours.filter((h) => h.code !== null && h.code >= 51 && (h.mm ?? 0) >= 0.1);
+  if (wet.reduce((s, h) => s + h.mm, 0) >= 0.3) return max(wet.map((h) => h.code));
+  const light = hours.filter((h) => h.isDay && h.code !== null && h.code < 51);
+  const pool = light.length ? light : hours.filter((h) => h.code !== null && h.code < 51);
+  if (!pool.length) return max(values(hours, 'code'));
+  const count = new Map();
+  for (const h of pool) count.set(h.code, (count.get(h.code) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+}
+
+/** Die nächsten Tage ab "heute" am Ort. Vergangene und unvollständige Tage entfallen. */
+export function buildDays(fc, now) {
+  const today = dayKey(now, fc.tz);
+  const groups = new Map();
+  for (const h of fc.hours) {
+    const key = dayKey(h.t, fc.tz);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(h);
+  }
+  const sunByDay = new Map();
+  for (const s of fc.sun) if (s.rise) sunByDay.set(dayKey(s.rise, fc.tz), s);
+  return [...groups]
+    .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || hours.length >= 23))
+    .map(([key, hours]) => ({
+      key, hours,
+      code: dayCode(hours),
+      min: min(values(hours, 'temp')), max: max(values(hours, 'temp')),
+      mm: values(hours, 'mm').length ? values(hours, 'mm').reduce((a, b) => a + b, 0) : null,
+      prob: max(values(hours, 'prob')), gust: max(values(hours, 'gust')),
+      sun: sunByDay.get(key) ?? null,
+    }));
+}
+
+export const hourAt = (fc, now) => fc.hours.find((h) => h.t <= now && now < h.t + 3600) ?? null;
+
+/** Aktuelles Wetter. Ist der Messwert zu alt (z. B. offline), gilt die Vorhersage für diese Stunde. */
+export function currentWeather(fc, now) {
+  if (fc.current && now - fc.current.t < 3600) return { ...fc.current, fromForecast: false };
+  const h = hourAt(fc, now);
+  return h ? { ...h, feels: null, humidity: null, fromForecast: true } : null;
+}

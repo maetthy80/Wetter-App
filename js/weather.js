@@ -1,0 +1,59 @@
+// Wettercodes (WMO, wie von Open-Meteo benutzt): deutscher Text und Symbol.
+
+const CODES = {
+  0: ['Klar', 'clear'], 1: ['Überwiegend klar', 'mostly'], 2: ['Teils bewölkt', 'partly'], 3: ['Bedeckt', 'cloud'],
+  45: ['Nebel', 'fog'], 48: ['Nebel mit Reif', 'fog'],
+  51: ['Leichter Nieselregen', 'drizzle'], 53: ['Nieselregen', 'drizzle'], 55: ['Starker Nieselregen', 'drizzle'],
+  56: ['Gefrierender Nieselregen', 'ice'], 57: ['Starker gefrierender Nieselregen', 'ice'],
+  61: ['Leichter Regen', 'rain1'], 63: ['Regen', 'rain2'], 65: ['Starker Regen', 'rain3'],
+  66: ['Gefrierender Regen', 'ice'], 67: ['Starker gefrierender Regen', 'ice'],
+  71: ['Leichter Schneefall', 'snow1'], 73: ['Schneefall', 'snow2'], 75: ['Starker Schneefall', 'snow2'], 77: ['Schneegriesel', 'snow1'],
+  80: ['Leichte Schauer', 'shower'], 81: ['Regenschauer', 'shower'], 82: ['Heftige Schauer', 'rain3'],
+  85: ['Schneeschauer', 'snowshower'], 86: ['Starke Schneeschauer', 'snow2'],
+  95: ['Gewitter', 'thunder'], 96: ['Gewitter mit Hagel', 'hail'], 99: ['Schweres Gewitter mit Hagel', 'hail'],
+};
+
+export const weatherText = (code) => CODES[code]?.[0] ?? 'Unbekannt';
+
+const CLOUD = '<path class="i-cloud" d="M14 34a8 8 0 0 1-.6-16A11 11 0 0 1 34.6 16 9 9 0 0 1 35 34z"/>';
+const LOW = `<g transform="translate(0 -5)">${CLOUD}</g>`;
+const rays = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<path d="M24 5v5" transform="rotate(${a} 24 24)"/>`).join('');
+const SUN = `<g class="i-sun"><circle cx="24" cy="24" r="9"/><g class="i-ray">${rays}</g></g>`;
+const MOON = '<path class="i-moon" d="M30 33.5A13 13 0 1 1 23 10a10.500 10.500 0 0 0 7 23.500z"/>';
+const MOON_BIG = `<g transform="translate(2 2)">${MOON}</g>`;
+const back = (day) => `<g transform="translate(${day ? '12 -5' : '15 -5'}) scale(.75)">${day ? SUN : MOON}</g>`;
+const small = '<g transform="translate(-1 7) scale(.88)">';
+const drop = (x, y, l = 6) => `<path class="i-rain" d="M${x} ${y}l-${l / 3} ${l}"/>`;
+const flake = (x, y) => `<circle class="i-snow" cx="${x}" cy="${y}" r="2.200"/>`;
+const BOLT = '<path class="i-bolt" d="M25 28l-6 9h5l-2 8 8-11h-5l3-6z"/>';
+
+const ART = {
+  clear: (d) => (d ? SUN : MOON_BIG),
+  mostly: (d) => `${d ? SUN : MOON_BIG}<g transform="translate(19 22) scale(.6)">${CLOUD}</g>`,
+  partly: (d) => `${back(d)}${small}${CLOUD}</g>`,
+  cloud: () => `<g class="i-far" transform="translate(12 -3) scale(.75)">${CLOUD}</g><g transform="translate(-1 3)">${CLOUD}</g>`,
+  fog: () => `${LOW}<path class="i-fog" d="M9 35h30M13 41h22"/>`,
+  drizzle: () => LOW + drop(17, 34, 4) + drop(25, 38, 4) + drop(33, 34, 4),
+  rain1: () => LOW + drop(20, 34) + drop(30, 34),
+  rain2: () => LOW + drop(16, 34) + drop(25, 34) + drop(34, 34),
+  rain3: () => LOW + drop(15, 33, 11) + drop(22, 33, 11) + drop(29, 33, 11) + drop(36, 33, 11),
+  ice: () => LOW + drop(18, 34) + drop(33, 34) + '<path class="i-ice" d="M25 33v9M21.100 35.250l7.800 4.500M28.900 35.250l-7.800 4.500"/>',
+  snow1: () => LOW + flake(19, 36) + flake(29, 36) + flake(24, 42),
+  snow2: () => LOW + flake(15, 35) + flake(24, 35) + flake(33, 35) + flake(19.500, 42) + flake(28.500, 42),
+  shower: (d) => `<g transform="translate(0 -4)">${back(d)}${small}${CLOUD}</g></g>${drop(18, 36)}${drop(28, 36)}`,
+  snowshower: (d) => `<g transform="translate(0 -4)">${back(d)}${small}${CLOUD}</g></g>${flake(17, 39)}${flake(27, 39)}`,
+  thunder: () => LOW + drop(15, 34) + BOLT + drop(36, 34),
+  hail: () => LOW + flake(15, 37) + BOLT + flake(35, 37),
+};
+
+export function icon(code, isDay = true, cls = '') {
+  const art = ART[CODES[code]?.[1]];
+  const body = art ? art(isDay) : '<path class="i-fog" d="M18 24h12"/>';
+  return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}">${body}</svg>`;
+}
+
+const DIRS = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
+export const windFrom = (deg) => (deg === null ? '' : DIRS[Math.round(deg / 45) % 8]);
+/** Pfeil zeigt, wohin der Wind weht. */
+export const windArrow = (deg) => (deg === null ? '' :
+  `<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"><path transform="rotate(${Math.round(deg + 180) % 360} 6 6)" d="M6 1l3.500 9L6 8l-3.500 2z"/></svg>`);

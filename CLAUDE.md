@@ -36,3 +36,14 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Testen: Zeitzone, Tageswechsel und Lage des Radars auf der Karte.
 - Am Ende Schritt für Schritt erklären, wie man GitHub Pages einschaltet und die App auf den
   Home-Bildschirm legt.
+
+## Aufbau und Erkenntnisse
+- `js/` Module ohne Build-Schritt, `vendor/leaflet/` lokal eingebunden (1.9.4), `sw.js` hält nur die App
+  selbst offline bereit. Neue Dateien dort in `FILES` eintragen und die Nummer in `CACHE` erhöhen.
+- CORS geprüft am 25.12.2026 im Browser: alle Dienste und die OSM-Kacheln sind freigegeben.
+- Radar: Ohne `last_date` endet die Antwort nach +1 Stunde. `source` nennt den Messzeitpunkt; Bilder
+  danach sind Vorhersage. Ganzzahlige Rasterkoordinaten liegen in der Pixelmitte.
+- Bright Sky antwortet außerhalb des DWD-Gebiets mit 404 (Text "not covered" bzw. "outside").
+- Open-Meteo: Regen, Wahrscheinlichkeit und Böen gelten für die vergangene Stunde. `js/forecast.js`
+  verschiebt sie, damit die Zeile 14:00 für 14 bis 15 Uhr gilt. Zeiten kommen als `unixtime`.
+- Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).

@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Wetter",
+  "short_name": "Wetter",
+  "description": "Werbefreies Wetter mit Stundenvorhersage, Regenradar und DWD-Warnungen",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eaf1f8",
+  "theme_color": "#eaf1f8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

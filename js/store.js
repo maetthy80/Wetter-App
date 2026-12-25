@@ -1,0 +1,95 @@
+// Speicher nur auf diesem Gerät (localStorage) und Abfragen mit Alter und Fehlerzustand.
+
+const PREFIX = 'wetter-app:'; // github.io teilt den Speicher mit anderen Seiten desselben Kontos
+
+export function read(key, fallback = null) {
+  try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? fallback; } catch { return fallback; }
+}
+export function write(key, value) {
+  try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; } catch { return false; }
+}
+export function drop(key) { try { localStorage.removeItem(PREFIX + key); } catch { /* egal */ } }
+export function storedKeys() {
+  try { return Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map((k) => k.slice(PREFIX.length)); } catch { return []; }
+}
+
+export const nowSec = () => Date.now() / 1000;
+export const placeKey = (p) => `${p.lat},${p.lon}`;
+
+class ServiceError extends Error {
+  constructor(message, kind = 'error') { super(message); this.kind = kind; }
+}
+
+export async function getJson(url) {
+  let res;
+  try {
+    // no-store: Das angezeigte Alter der Daten soll stimmen
+    res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000), referrerPolicy: 'no-referrer' });
+  } catch (e) {
+    if (navigator.onLine === false) throw new ServiceError('Keine Internetverbindung', 'offline');
+    throw new ServiceError(e.name === 'TimeoutError' ? 'Der Dienst antwortet nicht' : 'Der Dienst ist nicht erreichbar');
+  }
+  if (res.status === 429) throw new ServiceError('Das Abfragelimit des Dienstes ist erreicht', 'limit');
+  if (res.status === 404 && url.includes('api.brightsky.dev')) {
+    const detail = String((await res.json().catch(() => null))?.detail ?? '');
+    if (/not covered|outside/i.test(detail)) throw new ServiceError('Ort liegt außerhalb des Gebiets', 'uncovered');
+  }
+  if (!res.ok) throw new ServiceError(`Der Dienst meldet einen Fehler (${res.status})`);
+  try { return await res.json(); } catch { throw new ServiceError('Die Antwort des Dienstes ist unlesbar'); }
+}
+
+/**
+ * Ein Datendienst mit Zwischenspeicher je Ort.
+ * Eintrag: { data, at, error, tried, loading }. Bei Fehlern bleiben data und at der letzten guten Abfrage erhalten.
+ */
+export class Service {
+  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false }) {
+    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest });
+    this.entries = new Map();
+  }
+
+  async restore(place) {
+    const key = placeKey(place);
+    if (this.entries.has(key)) return;
+    const entry = { data: null, at: null, error: null, tried: 0, loading: false };
+    this.entries.set(key, entry);
+    const saved = read(this.cacheKey(key));
+    if (saved && saved.key === key) {
+      try {
+        const data = await this.parse(saved.json);
+        if (!entry.data) { entry.data = data; entry.at = saved.at; }
+      } catch { drop(this.cacheKey(key)); }
+    }
+  }
+
+  cacheKey(key) { return `${this.name}:${this.keepOnlyLatest ? 'latest' : key}`; }
+  get(place) { return this.entries.get(placeKey(place)) ?? null; }
+
+  /** Lädt, wenn die Daten zu alt sind. Nach Fehlern höchstens alle 2 Minuten, beim Limit alle 30 Minuten. */
+  async load(place, force = false) {
+    await this.restore(place);
+    const key = placeKey(place);
+    const entry = this.entries.get(key);
+    const now = nowSec();
+    if (entry.loading) return;
+    if (!force) {
+      if (entry.error && now - entry.tried < (entry.error.kind === 'limit' || entry.error.kind === 'uncovered' ? 1800 : 120)) return;
+      if (!entry.error && entry.at && now - entry.at < this.maxAge && now >= entry.at) return;
+    }
+    entry.loading = true;
+    this.onChange(place);
+    try {
+      const json = await getJson(this.url(place, now));
+      const data = await this.parse(json);
+      Object.assign(entry, { data, at: nowSec(), error: null });
+      write(this.cacheKey(key), { key, at: entry.at, json });
+    } catch (e) {
+      entry.error = { message: e.message, kind: e.kind ?? 'error' };
+      if (e.kind === 'uncovered') { entry.data = null; entry.at = null; }
+    } finally {
+      entry.loading = false;
+      entry.tried = nowSec();
+      this.onChange(place);
+    }
+  }
+}

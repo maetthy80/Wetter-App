@@ -1,0 +1,185 @@
+// Start: node --test tests/unit.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
+import { addDays, age, dateTime, endTime, dayKey, dayName, time, tzShort } from '../js/time.js';
+import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
+import { alertState, parseAlerts } from '../js/alerts.js';
+import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
+import { parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
+
+const sec = (iso) => Date.parse(iso) / 1000;
+/** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
+function fakeForecast(startIso, tz, n = 192) {
+  const t = Array.from({ length: n }, (_, i) => sec(startIso) + i * 3600);
+  const idx = t.map((_, i) => i);
+  return {
+    timezone: tz,
+    current: { time: t[0], temperature_2m: 5, weather_code: 3, is_day: 1 },
+    hourly: { time: t, temperature_2m: idx, precipitation: idx.map((i) => i / 10), precipitation_probability: idx.map((i) => i % 101),
+      weather_code: idx.map(() => 61), is_day: idx.map(() => 1), wind_speed_10m: idx, wind_direction_10m: idx, wind_gusts_10m: idx.map((i) => i * 2) },
+    daily: { sunrise: [], sunset: [] },
+  };
+}
+
+test('Zeitzone: gleicher Moment, anderer Tag', () => {
+  const t = sec('2026-12-25T23:30:00Z');
+  assert.equal(dayKey(t, 'Europe/Berlin'), '2026-12-26');
+  assert.equal(time(t, 'Europe/Berlin'), '00:30');
+  assert.equal(dayKey(t, 'America/New_York'), '2026-12-25');
+  assert.equal(dayKey(t, 'Asia/Kathmandu'), '2026-12-26');
+  assert.equal(time(t, 'Asia/Kathmandu'), '05:15');
+});
+
+test('Kalender: Monats- und Jahreswechsel, Namen', () => {
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2028-02-28', 1), '2028-02-29');
+  assert.equal(dayName('2026-12-25', '2026-12-25'), 'Heute');
+  assert.equal(dayName('2026-12-26', '2026-12-25'), 'Morgen');
+  assert.equal(dayName('2026-12-27', '2026-12-25', true), 'Sonntag');
+  assert.equal(dateTime(sec('2026-12-26T07:00:00Z'), 'Europe/Berlin', sec('2026-12-25T14:00:00Z')), 'morgen 08:00');
+  const now = sec('2026-12-25T14:00:00Z');
+  assert.equal(endTime(sec('2026-12-25T23:00:00Z'), 'Europe/Berlin', now), 'heute 24:00');
+  assert.equal(endTime(sec('2026-12-26T05:00:00Z'), 'Europe/Berlin', now), 'morgen 06:00');
+  assert.equal(age(0, 59), 'gerade eben');
+  assert.equal(age(0, 3 * 3600), 'vor 3 Std.');
+});
+
+test('Tageswechsel: um Mitternacht rückt "heute" weiter', () => {
+  const fc = parseForecast(fakeForecast('2026-12-24T23:00:00Z', 'Europe/Berlin'));
+  const before = buildDays(fc, sec('2026-12-25T22:59:59Z'));
+  const after = buildDays(fc, sec('2026-12-25T23:00:00Z'));
+  assert.equal(before[0].key, '2026-12-25');
+  assert.equal(after[0].key, '2026-12-26');
+  for (const days of [before, after]) {
+    assert.equal(days.length, 7);
+    assert.ok(days.every((d, i) => i === 0 || d.hours.length >= 23));
+    assert.equal(time(days[0].hours[0].t, 'Europe/Berlin'), '00:00');
+    assert.equal(time(days[0].hours.at(-1).t, 'Europe/Berlin'), '23:00');
+  }
+  assert.equal(buildDays(fc, sec('2027-01-20T12:00:00Z')).length, 0, 'abgelaufene Daten ergeben keine Tage');
+});
+
+test('Zeitumstellung: 23 und 25 Stunden', () => {
+  const spring = buildDays(parseForecast(fakeForecast('2027-03-26T23:00:00Z', 'Europe/Berlin')), sec('2027-03-27T12:00:00Z'));
+  assert.deepEqual(spring.slice(0, 3).map((d) => d.hours.length), [24, 23, 24]);
+  const autumn = buildDays(parseForecast(fakeForecast('2026-10-23T22:00:00Z', 'Europe/Berlin')), sec('2026-10-24T12:00:00Z'));
+  assert.deepEqual(autumn.slice(0, 3).map((d) => d.hours.length), [24, 25, 24]);
+  const two = autumn[1].hours.filter((h) => time(h.t, 'Europe/Berlin') === '02:00');
+  assert.deepEqual(two.map((h) => tzShort(h.t, 'Europe/Berlin')), ['MESZ', 'MEZ']);
+  assert.equal(autumn.length, 7);
+});
+
+test('Regen und Böen gelten für die Stunde ab der Zeile, Temperatur zum Beginn', () => {
+  const fc = parseForecast(fakeForecast('2026-12-24T23:00:00Z', 'Europe/Berlin'));
+  assert.equal(fc.hours[14].temp, 14);
+  assert.equal(fc.hours[14].mm, 1.5);
+  assert.equal(fc.hours[14].gust, 30);
+  assert.equal(fc.hours[14].wind, 14);
+});
+
+test('Aktuell: alter Messwert wird durch die Vorhersagestunde ersetzt', () => {
+  const start = sec('2026-12-24T23:00:00Z');
+  const fc = parseForecast(fakeForecast('2026-12-24T23:00:00Z', 'Europe/Berlin'));
+  assert.equal(currentWeather(fc, start + 600).fromForecast, false);
+  const later = currentWeather(fc, start + 5 * 3600 + 60);
+  assert.equal(later.fromForecast, true);
+  assert.equal(later.temp, 5);
+  assert.equal(hourAt(fc, start + 400 * 3600), null);
+  assert.equal(currentWeather(fc, start + 400 * 3600), null);
+});
+
+test('Vorhersage: Lücken bleiben Lücken, Unsinn wird abgelehnt', () => {
+  const j = fakeForecast('2026-12-24T23:00:00Z', 'Europe/Berlin');
+  j.hourly.precipitation_probability[15] = null;
+  delete j.hourly.wind_gusts_10m;
+  const fc = parseForecast(j);
+  assert.equal(fc.hours[14].prob, null);
+  assert.equal(fc.hours[14].gust, null);
+  assert.throws(() => parseForecast({ error: true }));
+  assert.throws(() => parseForecast(null));
+});
+
+test('Tagessymbol', () => {
+  const h = (code, mm, isDay = true) => ({ code, mm, isDay });
+  assert.equal(dayCode([h(3, 0), h(3, 0), h(0, 0), h(61, 0.2), h(63, 1)]), 63);
+  assert.equal(dayCode([h(0, 0, false), h(0, 0, false), h(0, 0, false), h(3, 0), h(3, 0)]), 3);
+});
+
+const apiAlert = (over = {}) => ({ alert_id: 'x', status: 'actual', response_type: 'prepare', category: 'met', urgency: 'immediate', severity: 'severe',
+  onset: '2026-12-25T06:00:00+00:00', effective: '2026-12-25T05:00:00+00:00', expires: '2026-12-26T06:00:00+00:00',
+  headline_de: 'Amtliche UNWETTERWARNUNG', description_de: 'Text', instruction_de: 'Hinweis', ...over });
+
+test('Warnungen: "keine" nur nach frischer, erfolgreicher Abfrage', () => {
+  const now = sec('2026-12-25T14:00:00Z');
+  const empty = parseAlerts({ alerts: [], location: { name: 'Essen' } });
+  assert.equal(alertState({ data: empty, at: now - 60, error: null }, now).kind, 'none');
+  assert.equal(alertState({ data: empty, at: now - 60, error: { kind: 'error' } }, now).kind, 'failed');
+  assert.equal(alertState({ data: null, at: null, error: { kind: 'offline' } }, now).kind, 'failed');
+  assert.equal(alertState({ data: empty, at: now - 3600, error: null }, now).kind, 'checking');
+  assert.equal(alertState({ data: null, at: null, error: null, loading: true }, now).kind, 'checking');
+  assert.equal(alertState(null, now).kind, 'checking');
+  assert.equal(alertState({ data: null, error: { kind: 'uncovered' } }, now).kind, 'uncovered');
+  for (const bad of [null, {}, { alerts: null }, { detail: 'x' }, []]) assert.throws(() => parseAlerts(bad));
+});
+
+test('Warnungen: Stufe, Reihenfolge, Ablauf, Test und Entwarnung', () => {
+  const now = sec('2026-12-25T14:00:00Z');
+  const data = parseAlerts({ alerts: [apiAlert({ alert_id: 'a', severity: 'minor' }), apiAlert({ alert_id: 'b' }), apiAlert({ alert_id: 'c', status: 'test' }),
+    apiAlert({ alert_id: 'd', response_type: 'allclear' }), apiAlert({ alert_id: 'e', expires: '2026-12-25T13:59:00+00:00' }), apiAlert({ alert_id: 'f', severity: null, expires: null })] });
+  const s = alertState({ data, at: now, error: null }, now);
+  assert.deepEqual(s.list.map((a) => a.id), ['b', 'a', 'f']);
+  assert.equal(s.list[0].label, 'Stufe 3 von 4 · Unwetter');
+  assert.equal(s.list[2].label, 'Warnung, Stufe unbekannt');
+  const failed = alertState({ data, at: now - 7200, error: { kind: 'error' } }, now);
+  assert.equal(failed.kind, 'failed');
+  assert.equal(failed.list.length, 3, 'letzte bekannte Warnungen bleiben sichtbar');
+});
+
+test('Projektion: Ecken laut Bright-Sky-Doku, Städte laut PROJ (pyproj)', () => {
+  const ref = [ // lat, lon, x, y in Metern
+    [55.86208711, 1.46330151, -500, 500], [55.84543856, 18.73161645, 1099500, 500],
+    [45.68460578, 16.58086935, 1099500, -1199500], [45.69642538, 3.566994635, -500, -1199500],
+    [52.52, 13.4, 783149.8987, -416280.6613], [50, 8, 391737.0132, -714652.9628],
+    [48.137, 11.575, 668533.1443, -935781.0583], [55.02, 8.44, 440873.5938, -134616.9735]];
+  for (const [lat, lon, x, y] of ref) {
+    const g = toGrid(lat, lon);
+    assert.ok(Math.hypot(g.col * 1000 - x, -g.row * 1000 - y) < 1, `${lat},${lon} weicht ab`);
+    const back = fromGrid(g.col, g.row);
+    assert.ok(Math.abs(back.lat - lat) < 1e-8 && Math.abs(back.lon - lon) < 1e-8);
+  }
+});
+
+test('Kartenbild: jedes Bildpixel zeigt höchstens ein halbes Radarpixel daneben', () => {
+  const bbox = [615, 292, 815, 492];
+  const k = buildLookup(bbox);
+  const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  for (const [r, c] of [[620, 300], [715, 392], [810, 480], [650, 470]]) {
+    const { lat, lon } = fromGrid(c, r);
+    const px = Math.floor(((lon - k.bounds.west) / (k.bounds.east - k.bounds.west)) * k.width);
+    const py = Math.floor(((merc(k.bounds.north) - merc(lat)) / (merc(k.bounds.north) - merc(k.bounds.south))) * k.height);
+    assert.equal(k.index[py * k.width + px], (r - bbox[0]) * 201 + (c - bbox[1]));
+  }
+  assert.equal(k.index[0], -1, 'außerhalb des Ausschnitts keine Daten');
+  assert.equal(outline(bbox).length, 64);
+});
+
+test('Radar: entpacken, auf -1 h bis +2 h kürzen, Messung und Vorhersage trennen', async () => {
+  const bbox = [715, 391, 716, 393]; // 2 Zeilen, 3 Spalten
+  const base = '2026-12-25T14:00:00+00:00';
+  const radar = Array.from({ length: 41 }, (_, i) => {
+    const t = new Date(Date.parse(base) + (i - 13) * 300000).toISOString();
+    return { timestamp: t, source: `RADARCOMP::RV::${i <= 13 ? t : base}`, precipitation_5: deflateSync(Buffer.from(new Uint16Array([0, 45, 0, 0, 0, i]).buffer)).toString('base64') };
+  });
+  const d = await parseRadar({ bbox, radar });
+  assert.equal(d.base, sec(base));
+  assert.equal(d.frames.length, 37);
+  assert.equal(d.frames[0].t, d.base - 3600);
+  assert.equal(d.frames.at(-1).t, d.base + 7200);
+  assert.equal(d.frames.findIndex((f) => f.forecast), 13);
+  assert.ok(Math.abs(toMmPerHour(45) - 5.4) < 1e-9, '0,45 mm in 5 Minuten = 5,4 mm/h');
+  assert.ok(Math.abs(valueAt(bbox, d.frames[0].values, 50, 8) - 5.4) < 1e-9);
+  assert.equal(valueAt(bbox, d.frames[0].values, 52, 13), null);
+  await assert.rejects(parseRadar({ bbox: [0, 0, 5, 5], radar }));
+  await assert.rejects(parseRadar({ detail: 'x' }));
+});

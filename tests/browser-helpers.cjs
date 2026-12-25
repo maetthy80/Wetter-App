@@ -1,0 +1,38 @@
+// Gemeinsames für den Browsertest: kleiner Webserver unter /Wetter-App/ (wie GitHub Pages) und Testdaten.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+exports.serve = () => new Promise((ok) => {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = path.join(ROOT, p.replace(/^\/Wetter-App\//, '/').replace(/\/$/, '/index.html'));
+    if (!p.startsWith('/Wetter-App/') || !file.startsWith(ROOT) || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  }).listen(0, '127.0.0.1', () => ok({ url: `http://localhost:${server.address().port}/Wetter-App/`, close: () => server.close() }));
+});
+
+/** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 8 Tage ab örtlicher Mitternacht. */
+exports.forecast = (nowMs, tz = 'Europe/Berlin') => {
+  const key = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));
+  let start = Math.floor(nowMs / 3600000) * 3600;
+  while (key(start - 3600) === key(nowMs / 1000)) start -= 3600;
+  const time = Array.from({ length: 192 }, (_, i) => start + i * 3600);
+  const wave = (i) => Math.sin(((i - 9) / 24) * 2 * Math.PI);
+  const rain = time.map((_, i) => (i % 31 < 7 ? [0.1, 0.4, 1.8, 4.6, 12.3, 0.7, 0.2][i % 31] : 0));
+  const isDay = time.map((_, i) => (i % 24 >= 8 && i % 24 < 17 ? 1 : 0));
+  const wind = time.map((_, i) => 14 + 10 * Math.sin(i / 9));
+  const code = rain.map((r, i) => (r >= 10 ? 95 : r >= 4 ? 65 : r >= 1 ? 63 : r > 0 ? 61 : i > 96 && i < 104 ? 73 : [0, 1, 2, 3, 45][Math.floor(i / 11) % 5]));
+  return {
+    timezone: tz,
+    current: { time: Math.floor(nowMs / 900000) * 900, temperature_2m: 4.3, apparent_temperature: -0.4, relative_humidity_2m: 87, is_day: 1, weather_code: 2, wind_speed_10m: 18.2, wind_direction_10m: 230, wind_gusts_10m: 41 },
+    hourly: { time, temperature_2m: time.map((_, i) => 2 + 5 * wave(i) - i / 40), precipitation: rain,
+      precipitation_probability: rain.map((r, i) => (r > 1 ? 100 : r > 0 ? 65 : (i * 7) % 30)), weather_code: code, is_day: isDay,
+      wind_speed_10m: wind, wind_direction_10m: time.map((_, i) => (200 + i * 3) % 360), wind_gusts_10m: wind.map((w) => w * 2.4 + 5) },
+    daily: { sunrise: time.filter((_, i) => i % 24 === 0).map((t) => t + 8.2 * 3600), sunset: time.filter((_, i) => i % 24 === 0).map((t) => t + 16.6 * 3600) },
+  };
+};

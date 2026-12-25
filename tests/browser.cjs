@@ -1,0 +1,241 @@
+// Start: node tests/browser.cjs (braucht Playwright mit Chromium). Alle Dienste sind nachgestellt.
+const assert = require('node:assert/strict');
+const { deflateSync } = require('node:zlib');
+const { chromium } = require('playwright');
+const H = require('./browser-helpers.cjs');
+
+const NOW = Date.parse('2026-12-25T14:20:00Z'); // 15:20 in Berlin
+const ALLOW = { 'access-control-allow-origin': '*' };
+const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const KASSEL = { id: 'k', name: 'Kassel', region: 'Hessen', lat: 51.3127, lon: 9.4797, tz: 'Europe/Berlin' };
+const WARNING = { alert_id: 'w1', status: 'actual', category: 'met', response_type: 'prepare', urgency: 'immediate', severity: 'severe', effective: '2026-12-25T06:00:00+00:00',
+  onset: '2026-12-25T06:00:00+00:00', expires: '2026-12-25T23:00:00+00:00', headline_de: 'Amtliche UNWETTERWARNUNG vor DAUERREGEN', description_de: 'Viel Regen <b>', instruction_de: 'Keller meiden' };
+
+// Rasterpixel [Zeile, Spalte] von vier Städten, unabhängig mit pyproj berechnet
+const CITIES = { Kassel: [51.3127, 9.4797, 563, 505], Göttingen: [51.5413, 9.9158, 537, 537], Paderborn: [51.7189, 8.7575, 515, 453], Marburg: [50.8021, 8.7667, 622, 452] };
+function radarJson(nowMs, blobAt = Object.values(CITIES)) {
+  const bbox = [463, 405, 663, 605];
+  const v = new Uint16Array(201 * 201);
+  for (const [, , r, c] of blobAt) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) v[(r + y - bbox[0]) * 201 + (c + x - bbox[1])] = 300;
+  const raw = deflateSync(Buffer.from(v.buffer)).toString('base64');
+  const base = Math.floor(nowMs / 300000) * 300000;
+  const iso = (ms) => new Date(ms).toISOString().replace('.000Z', '+00:00');
+  return { bbox, radar: Array.from({ length: 39 }, (_, i) => ({ timestamp: iso(base + (i - 12) * 300000), source: `RADARCOMP::RV::${iso(base + Math.min(0, i - 12) * 300000)}`, precipitation_5: raw })) };
+}
+
+async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', width = 390, mocks = {}, hash = '', context = {} } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 780 }, hasTouch: true, isMobile: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block', ...context });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(String(e)));
+  page.t = now;
+  // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
+  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ...mocks };
+  const answer = (name) => (route) => { const a = page.m[name](); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
+  await page.route('https://api.open-meteo.com/**', answer('forecast'));
+  await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
+  await page.route('https://api.brightsky.dev/radar**', answer('radar'));
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: TILE, contentType: 'image/png', headers: ALLOW }));
+  if (clock === 'fixed') await page.clock.setFixedTime(now); else await page.clock.install({ time: now });
+  if (place) await page.addInitScript((p) => { if (!localStorage.getItem('wetter-app:places')) { localStorage.setItem('wetter-app:places', JSON.stringify([p])); localStorage.setItem('wetter-app:active', JSON.stringify(p.id)); } }, place);
+  await page.goto(url + hash);
+  page.text = (sel) => page.locator(sel).innerText();
+  page.sees = (sel, text) => page.waitForFunction(([s, t]) => document.querySelector(s)?.innerText.includes(t), [sel, text], { timeout: 8000, polling: 50 })
+    .catch(async () => { throw new Error(`"${text}" fehlt in ${sel}:\n${await page.text(sel)}`); });
+  page.later = async (ms) => { page.t += ms; await page.clock.setFixedTime(page.t); };
+  page.done = async () => { assert.deepEqual(page.errors, []); await ctx.close(); };
+  return page;
+}
+
+const tests = {
+  async 'Radar liegt richtig auf der Karte'(b, url) {
+    const p = await open(b, url, { hash: '#/radar' });
+    await p.sees('#radar-time', '15:20 Uhr');
+    await p.waitForTimeout(400);
+    const res = await p.evaluate((cities) => {
+      const c = document.querySelector('canvas.radar-layer');
+      const box = c.getBoundingClientRect();
+      const pin = document.querySelector('.pin').getBoundingClientRect();
+      const img = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const world = 256 * 2 ** 8; // Zoomstufe 8, Web-Mercator
+      const merc = (lat, lon) => [((lon + 180) / 360) * world, (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * world];
+      const o = merc(cities.Kassel[0], cities.Kassel[1]);
+      const out = {};
+      for (const [name, [lat, lon]] of Object.entries(cities)) {
+        const m = merc(lat, lon);
+        const want = [pin.x + pin.width / 2 + m[0] - o[0], pin.y + pin.height / 2 + m[1] - o[1]];
+        let n = 0; let sx = 0; let sy = 0; // Schwerpunkt des farbigen Flecks in der Nähe
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+          if (!img[(y * c.width + x) * 4 + 3]) continue;
+          const X = box.x + ((x + 0.5) / c.width) * box.width; const Y = box.y + ((y + 0.5) / c.height) * box.height;
+          if (Math.hypot(X - want[0], Y - want[1]) < 20) { n++; sx += X; sy += Y; }
+        }
+        const kmPerPx = (40075 * Math.cos((lat * Math.PI) / 180)) / world;
+        out[name] = n ? Math.hypot(sx / n - want[0], sy / n - want[1]) * kmPerPx : null;
+      }
+      return out;
+    }, CITIES);
+    console.log('   Abweichung in km:', Object.entries(res).map(([k, v]) => `${k} ${v?.toFixed(2)}`).join(', '));
+    for (const [k, v] of Object.entries(res)) assert.ok(v !== null && v < 1, `${k}: ${v} km daneben`); // Raster hat 1 km
+    assert.equal(await p.text('#radar-here'), '36,0 mm/Std.');
+    await p.done();
+  },
+
+  async 'Zeitregler reicht von -1 h bis +2 h und trennt Messung von Vorhersage'(b, url) {
+    const p = await open(b, url, { hash: '#/radar' });
+    await p.sees('#radar-kind', 'letzte Messung');
+    assert.equal(await p.getAttribute('#radar-slider', 'max'), '36');
+    await p.fill('#radar-slider', '0'); await p.sees('#radar-time', '14:20'); await p.sees('#radar-kind', 'gemessen, −60 Min.');
+    await p.fill('#radar-slider', '36'); await p.sees('#radar-time', '17:20'); await p.sees('#radar-kind', 'Vorhersage, +120 Min.');
+    await p.click('#radar-play'); await p.waitForTimeout(900);
+    assert.notEqual(await p.inputValue('#radar-slider'), '36');
+    await p.done();
+  },
+
+  async 'Fehlgeschlagene Warnungsabfrage sieht nie wie Entwarnung aus'(b, url) {
+    const cases = { 'Fehler 500': { status: 500, body: '' }, Netzfehler: 'offline', 'falscher Inhalt': { json: {} }, 'kein JSON': { body: '<html>' }, 'unbekanntes 404': { status: 404, json: { detail: 'Not Found' } } };
+    await Promise.all(Object.entries(cases).map(async ([name, a]) => {
+      const p = await open(b, url, { mocks: { alerts: () => a } });
+      await p.sees('#view-home', 'Warnungen konnten nicht geprüft werden');
+      assert.ok(!/keine amtlichen warnungen|keine warnungen/i.test(await p.text('#view-home')), name);
+      await p.click('.days a'); await p.sees('#top', 'Warnungen unbekannt');
+      await p.done();
+    }));
+  },
+
+  async 'Ausfall nach gutem Stand: Alter und letzte Warnung bleiben sichtbar'(b, url) {
+    const p = await open(b, url, { mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
+    await p.sees('.alert', 'Stufe 3 von 4 · Unwetter');
+    await p.sees('.alert', 'seit heute 07:00 bis heute 24:00 Uhr');
+    await p.click('.alert summary');
+    await p.sees('.alert', 'Viel Regen <b>'); await p.sees('.alert', 'Keller meiden');
+    p.m.alerts = p.m.forecast = p.m.radar = () => 'offline';
+    await p.later(3 * 3600000);
+    await p.reload();
+    await p.sees('#view-home', 'Warnungen konnten nicht geprüft werden');
+    await p.sees('#view-home', 'letzte bekannte Stand (vor 3 Std.)');
+    await p.sees('.alert', 'DAUERREGEN');
+    await p.sees('#view-home', 'Du siehst Daten von heute 15:20 Uhr (vor 3 Std.)');
+    await p.sees('.now', 'Aus der Vorhersage für 18:00 Uhr');
+    await p.click('[data-nav=radar]'); await p.sees('#radar-msg', 'Es ist unbekannt, ob es regnet');
+    await p.done();
+  },
+
+  async 'Früher keine Warnung, jetzt Ausfall: keine Entwarnung'(b, url) {
+    const p = await open(b, url);
+    await p.sees('#view-home', 'Keine amtlichen Warnungen für Stadt Kassel');
+    p.m.alerts = () => ({ status: 503, body: '' });
+    await p.later(20 * 60000);
+    await p.reload();
+    await p.sees('#view-home', 'Es ist unbekannt, ob aktuell Warnungen gelten');
+    assert.ok(!(await p.text('#view-home')).includes('Keine amtlichen Warnungen'));
+    p.m.alerts = () => ({ json: { alerts: [], location: null } });
+    await p.click('[data-what=alerts]'); await p.sees('#view-home', 'Keine amtlichen Warnungen');
+    await p.done();
+  },
+
+  async 'Vorhersage gesperrt (Limit) und Radar alt'(b, url) {
+    const p = await open(b, url, { mocks: { forecast: () => ({ status: 429, json: { error: true } }) } });
+    await p.sees('#view-home', 'Abfragelimit des Dienstes ist erreicht'); await p.sees('#view-home', 'keine älteren Daten');
+    p.m.radar = () => ({ json: radarJson(NOW) });
+    await p.click('[data-nav=radar]'); await p.sees('#radar-kind', 'letzte Messung');
+    p.m.radar = () => 'offline';
+    await p.later(50 * 60000); await p.reload();
+    await p.sees('#radar-msg', 'Radar nicht verfügbar'); await p.sees('#radar-msg', 'vor 50 Min.');
+    await p.done();
+  },
+
+  async 'Ort im Ausland: keine DWD-Warnungen, kein Radar, Ortszeit'(b, url) {
+    const ny = { id: 'ny', name: 'New York', region: 'USA', lat: 40.71, lon: -74, tz: 'America/New_York' };
+    const p = await open(b, url, { place: ny, now: Date.parse('2026-12-26T03:30:00Z'), mocks: {
+      alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }),
+      radar: () => ({ status: 404, json: { detail: 'lat/lon lies outside the radar data range' } }) } });
+    await p.sees('#view-home', 'Der DWD warnt nur für Deutschland'); await p.sees('#view-home', 'dort ist es jetzt 22:30 Uhr');
+    await p.sees('.days li:first-child', '25.12.'); // in Berlin ist schon der 26.
+    await p.click('.days a'); await p.sees('.is-now', '22:00');
+    await p.click('[data-nav=radar]'); await p.sees('#radar-msg', 'kein Radar');
+    await p.done();
+  },
+
+  async 'Tageswechsel um Mitternacht bei offener App'(b, url) {
+    const p = await open(b, url, { now: Date.parse('2026-12-25T22:58:00Z'), clock: 'install' });
+    await p.sees('.days li:first-child', '25.12.');
+    p.t += 180000; await p.clock.runFor(180000);
+    await p.sees('.days li:first-child', '26.12.');
+    assert.equal(await p.locator('.days li').count(), 7);
+    assert.match(await p.text('.days li:first-child'), /Heute/);
+    await p.done();
+  },
+
+  async 'Stundenliste: 24 Zeilen, springt zu jetzt, Zurück funktioniert'(b, url) {
+    const p = await open(b, url);
+    await p.locator('.days a').first().click();
+    await p.sees('.is-now', '15:00');
+    assert.equal(await p.locator('.hours tbody tr').count(), 24);
+    assert.ok(await p.locator('.is-now').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top > 100 && r.bottom < innerHeight / 2; }), 'jetzt-Zeile ist oben sichtbar');
+    await p.locator('.day-head a').last().click(); await p.sees('.day-head', 'Samstag, 26. Dezember');
+    assert.equal(await p.locator('.is-now').count(), 0);
+    await p.goBack(); await p.waitForSelector('#view-home:not([hidden])');
+    await p.goto(`${url}?direkt#/tag/2026-12-27`); await p.sees('.day-head', '27. Dezember');
+    await p.click('.back'); await p.waitForSelector('#view-home:not([hidden])');
+    await p.done();
+  },
+
+  async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
+    await Promise.all([320, 360].map(async (width) => {
+      const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
+      for (const h of ['#/', '#/tag/2026-12-25', '#/radar', '#/orte']) {
+        await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${h}`);
+      }
+      await p.done();
+    }));
+  },
+
+  async 'Standort: erlaubt und abgelehnt'(b, url) {
+    const ok = await open(b, url, { place: null, context: { geolocation: { latitude: 51.31271, longitude: 9.47968 }, permissions: ['geolocation'] } });
+    await ok.click('#gps'); await ok.sees('#top', 'Stadt Kassel'); await ok.waitForSelector('.days');
+    assert.equal(await ok.evaluate(() => JSON.parse(localStorage['wetter-app:places'])[0].lat), 51.313);
+    await ok.done();
+    const no = await open(b, url, { place: null });
+    await no.click('#gps'); await no.sees('#gps-msg', 'nicht erlaubt');
+    await no.done();
+  },
+
+  async 'Orte: suchen, mehrere speichern, wechseln, löschen'(b, url) {
+    const p = await open(b, url, { hash: '#/orte' });
+    let status = 500;
+    await p.route('https://geocoding-api.open-meteo.com/**', (r) => (status === 200 ? r.fulfill({ headers: ALLOW, json: { results: [{ id: 5, name: '<img src=x onerror=alert(1)>', latitude: 53.55, longitude: 10, timezone: 'Europe/Berlin', admin1: 'Hamburg', country: 'Deutschland' }] } }) : r.fulfill({ status, headers: ALLOW, body: '' })));
+    await p.fill('#q', 'Hamb'); await p.sees('#results', 'Ortssuche ist nicht verfügbar');
+    status = 200; await p.fill('#q', 'Hamburg'); await p.locator('#results button').click();
+    await p.sees('#top', '<img src=x'); // Namen werden als Text gezeigt, nie als HTML
+    await p.click('[data-nav=places]'); await p.waitForSelector('#saved [aria-current] >> text=<img src=x'); assert.equal(await p.locator('#saved li').count(), 2);
+    await p.locator('#saved [data-act=pick]').first().click(); await p.sees('#top', 'Kassel');
+    await p.click('[data-nav=places]'); p.on('dialog', (d) => d.accept());
+    await p.locator('#saved .del').last().click(); assert.equal(await p.locator('#saved li').count(), 1);
+    await p.done();
+  },
+
+  async 'App startet ohne Netz aus dem Speicher'(b, url) {
+    const p = await open(b, url, { context: { serviceWorkers: 'allow' } });
+    await p.waitForSelector('.days');
+    await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500);
+    await p.context().setOffline(true);
+    p.m.alerts = p.m.forecast = () => 'offline';
+    await p.later(3600000); await p.reload();
+    await p.waitForSelector('.days'); await p.sees('#view-home', 'Keine Internetverbindung');
+    await p.done();
+  },
+};
+
+(async () => {
+  const srv = await H.serve();
+  const browser = await chromium.launch();
+  let bad = 0;
+  const list = Object.entries(tests);
+  const worker = async () => { for (let t; (t = list.shift());) { try { await t[1](browser, srv.url); console.log('ok  ', t[0]); } catch (e) { bad++; console.log('FEHLER', t[0], '\n', e.message); } } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  await browser.close(); srv.close();
+  console.log(bad ? `${bad} fehlgeschlagen` : 'Alle bestanden');
+  process.exit(bad ? 1 : 0);
+})();
