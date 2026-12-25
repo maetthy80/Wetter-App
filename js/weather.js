@@ -7,9 +7,11 @@ const CODES = {
   56: ['Gefrierender Nieselregen', 'ice'], 57: ['Starker gefrierender Nieselregen', 'ice'],
   61: ['Leichter Regen', 'rain1'], 63: ['Regen', 'rain2'], 65: ['Starker Regen', 'rain3'],
   66: ['Gefrierender Regen', 'ice'], 67: ['Starker gefrierender Regen', 'ice'],
+  68: ['Schneeregen', 'sleet'],
   71: ['Leichter Schneefall', 'snow1'], 73: ['Schneefall', 'snow2'], 75: ['Starker Schneefall', 'snow2'], 77: ['Schneegriesel', 'snow1'],
   80: ['Leichte Schauer', 'shower'], 81: ['Regenschauer', 'shower'], 82: ['Heftige Schauer', 'rain3'],
   85: ['Schneeschauer', 'snowshower'], 86: ['Starke Schneeschauer', 'snow2'],
+  89: ['Hagel', 'hail'],
   95: ['Gewitter', 'thunder'], 96: ['Gewitter mit Hagel', 'hail'], 99: ['Schweres Gewitter mit Hagel', 'hail'],
 };
 
@@ -38,6 +40,7 @@ const ART = {
   rain2: () => LOW + drop(16, 34) + drop(25, 34) + drop(34, 34),
   rain3: () => LOW + drop(15, 33, 11) + drop(22, 33, 11) + drop(29, 33, 11) + drop(36, 33, 11),
   ice: () => LOW + drop(18, 34) + drop(33, 34) + '<path class="i-ice" d="M25 33v9M21.100 35.250l7.800 4.500M28.900 35.250l-7.800 4.500"/>',
+  sleet: () => LOW + drop(18, 34) + flake(25, 39) + drop(34, 34),
   snow1: () => LOW + flake(19, 36) + flake(29, 36) + flake(24, 42),
   snow2: () => LOW + flake(15, 35) + flake(24, 35) + flake(33, 35) + flake(19.500, 42) + flake(28.500, 42),
   shower: (d) => `<g transform="translate(0 -4)">${back(d)}${small}${CLOUD}</g></g>${drop(18, 36)}${drop(28, 36)}`,

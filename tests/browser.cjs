@@ -31,12 +31,14 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), ...mocks };
+  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
   await page.route('https://api.brightsky.dev/radar**', answer('radar'));
+  await page.route('https://api.brightsky.dev/weather**', answer('dwd'));
+  await page.route('https://api.brightsky.dev/sources**', answer('stations'));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: TILE, contentType: 'image/png', headers: ALLOW }));
   if (clock === 'fixed') await page.clock.setFixedTime(now); else await page.clock.install({ time: now });
   if (place) await page.addInitScript((p) => { if (!localStorage.getItem('wetter-app:places')) { localStorage.setItem('wetter-app:places', JSON.stringify([p])); localStorage.setItem('wetter-app:active', JSON.stringify(p.id)); } }, place);
@@ -148,7 +150,7 @@ const tests = {
   },
 
   async 'Vorhersage gesperrt (Limit) und Radar alt'(b, url) {
-    const p = await open(b, url, { mocks: { forecast: () => ({ status: 429, json: { error: true } }) } });
+    const p = await open(b, url, { mocks: { forecast: () => ({ status: 429, json: { error: true } }), dwd: () => 'offline' } });
     await p.sees('#view-home', 'Abfragelimit des Dienstes ist erreicht'); await p.sees('#view-home', 'keine älteren Daten');
     p.m.radar = () => ({ json: radarJson(NOW) });
     await p.click('[data-nav=radar]'); await p.sees('#radar-kind', 'letzte Messung');
@@ -195,7 +197,7 @@ const tests = {
   },
 
   async 'Sonne und Mond: heute, anderer Tag und ohne Vorhersage'(b, url) {
-    const p = await open(b, url, { mocks: { forecast: () => 'offline' } });
+    const p = await open(b, url, { mocks: { forecast: () => 'offline', dwd: () => 'offline' } });
     await p.sees('.sky', 'Abnehmender Mond'); // braucht keinen Dienst
     assert.match((await p.locator('.sky-times').first().innerText()).replace(/\s+/g, ' '), /Aufgang 08:2\d ↓ Untergang 16:1\d/); // Kassel am 25.12.
     assert.equal(await p.locator('.sky .sky-sun').count(), 1);
@@ -250,6 +252,42 @@ const tests = {
     await p.sees('#wind-msg', 'Abfragelimit'); await p.sees('#wind-msg', 'vor 5 Std.'); await p.sees('#wind-time', 'Heute 20:00');
     await p.later(60 * 3600000); await p.reload();
     await p.sees('#wind-msg', 'keine brauchbaren älteren Daten'); await p.sees('#wind-here', '–');
+    await p.done();
+  },
+
+  async 'Quelle der Vorhersage: Auswahl, Ersatz bei Ausfall, bleibt gespeichert'(b, url) {
+    const asked = { om: 0, dwd: 0 };
+    const good = { forecast: () => { asked.om++; return { json: H.forecast(NOW) }; }, dwd: (u) => { asked.dwd++; asked.url = u; return { json: H.dwd(u) }; } };
+    const p = await open(b, url, { mocks: { ...good } });
+    await p.sees('.now', '4°');
+    assert.equal(asked.dwd, 0, 'Automatisch fragt den DWD nur bei Ausfall');
+    await p.selectOption('#source-home', 'dwd');
+    await p.sees('.now', '21°'); await p.sees('.now', 'Bedeckt'); await p.sees('.source', 'Kassel-Calden, 7 km entfernt, 277 m hoch');
+    assert.equal(await p.locator('.days li').count(), 7);
+    assert.match(asked.url, /lat=51.41&lon=9.38/, 'fragt mit der gewählten Station');
+    await p.click('.days a'); await p.sees('#view-day', 'Deutscher Wetterdienst');
+    assert.equal(await p.locator('.hours tbody tr').count(), 24);
+    assert.match((await p.text('.is-now')).replace(/\s+/g, ' '), /15:00 jetzt 21° 20% 0,2 33 55/);
+    await p.selectOption('#source-day', 'om'); await p.sees('#view-day', 'Quelle: Open-Meteo.com');
+    await p.selectOption('#source-day', 'dwd'); await p.sees('#view-day', 'Deutscher Wetterdienst');
+    const before = asked.om; await p.reload(); await p.sees('#view-day', 'Deutscher Wetterdienst');
+    assert.equal(await p.inputValue('#source-day'), 'dwd');
+    assert.equal(asked.om, before, 'bei fester Wahl DWD keine Abfrage bei Open-Meteo');
+    await p.click('[data-nav=wind]'); await p.sees('#wind-here', '33 km/h'); await p.click('[data-nav=home]');
+    // Kurzer Ausfall: Die frischen Daten bleiben. Langer Ausfall: DWD springt sichtbar ein
+    p.m.forecast = () => ({ status: 429, json: { error: true } });
+    await p.selectOption('#source-home', 'auto'); await p.later(3600000); await p.reload();
+    await p.sees('#view-home', 'Vorhersage konnte nicht geladen werden'); await p.sees('.now', 'geladen vor 1 Std.');
+    await p.later(3 * 3600000); await p.reload();
+    await p.sees('#view-home', 'Open-Meteo ist gerade nicht verfügbar'); await p.sees('.now', '21°');
+    // Feste Wahl Open-Meteo zeigt nie heimlich den DWD
+    await p.selectOption('#source-home', 'om'); await p.sees('#view-home', 'Vorhersage konnte nicht geladen werden');
+    assert.ok(!(await p.text('.now')).includes('21°'));
+    p.m.forecast = good.forecast; await p.selectOption('#source-home', 'auto');
+    await p.click('[data-what=forecast]'); await p.sees('.now', 'geladen gerade eben');
+    p.m.dwd = p.m.stations = () => ({ status: 404, json: { detail: 'No sources match your criteria' } });
+    await p.later(3600000); await p.selectOption('#source-home', 'dwd'); await p.sees('#view-home', 'keine Station in der Nähe');
+    assert.ok(await p.locator('#source-home').isVisible());
     await p.done();
   },
 

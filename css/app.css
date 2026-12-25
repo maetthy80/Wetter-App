@@ -86,6 +86,11 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .now dd small { font-weight: 400; color: var(--muted); margin-left: .3rem; }
 .now .stand { grid-column: 1 / -1; margin: .5rem 0 0; }
 
+/* Quelle der Vorhersage */
+.source { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .6rem; margin: .8rem .3rem; }
+.source select { min-height: 2.75rem; padding: 0 .6rem; font: inherit; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+.source small { flex-basis: 100%; color: var(--muted); font-size: .85rem; }
+
 /* Sonne und Mond */
 .sun-arrow { color: var(--sun); margin-right: .2rem; }
 .sky { padding: .8rem 1rem; }

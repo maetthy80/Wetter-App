@@ -33,6 +33,7 @@ export async function getJson(url) {
   if (res.status === 404 && url.includes('api.brightsky.dev')) {
     const detail = String((await res.json().catch(() => null))?.detail ?? '');
     if (/not covered|outside/i.test(detail)) throw new ServiceError('Ort liegt außerhalb des Gebiets', 'uncovered');
+    if (/no sources/i.test(detail)) throw new ServiceError('Der DWD hat keine Station in der Nähe dieses Ortes', 'uncovered');
   }
   if (!res.ok) throw new ServiceError(`Der Dienst meldet einen Fehler (${res.status})`);
   try { return await res.json(); } catch { throw new ServiceError('Die Antwort des Dienstes ist unlesbar'); }
@@ -56,7 +57,7 @@ export class Service {
     const saved = read(this.cacheKey(key));
     if (saved && saved.key === key) {
       try {
-        const data = await this.parse(saved.json);
+        const data = await this.parse(saved.json, place);
         if (!entry.data) { entry.data = data; entry.at = saved.at; }
       } catch { drop(this.cacheKey(key)); }
     }
@@ -67,9 +68,11 @@ export class Service {
 
   /** Lädt, wenn die Daten zu alt sind. Nach Fehlern höchstens alle 2 Minuten, beim Limit alle 30 Minuten. */
   async load(place, force = false) {
-    await this.restore(place);
     const key = placeKey(place);
+    const known = this.entries.has(key);
+    await this.restore(place);
     const entry = this.entries.get(key);
+    if (!known && entry.data) this.onChange(place); // gespeicherten Stand sofort zeigen
     const now = nowSec();
     if (entry.loading) return;
     if (!force) {
@@ -79,8 +82,8 @@ export class Service {
     entry.loading = true;
     this.onChange(place);
     try {
-      const json = await getJson(this.url(place, now));
-      const data = await this.parse(json);
+      const json = await getJson(await this.url(place, now));
+      const data = await this.parse(json, place);
       Object.assign(entry, { data, at: nowSec(), error: null });
       write(this.cacheKey(key), { key, at: entry.at, json });
     } catch (e) {

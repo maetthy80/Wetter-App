@@ -22,6 +22,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
 - Ortssuche: https://geocoding-api.open-meteo.com/v1/search
+- Vorhersage DWD: https://api.brightsky.dev/weather?lat=..&lon=..&date=..&last_date=..
 - Warnungen: https://api.brightsky.dev/alerts?lat=..&lon=..
 - Radar: https://api.brightsky.dev/radar?lat=..&lon=..&distance=..
 - Doku: https://api.brightsky.dev/openapi.json
@@ -54,4 +55,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Sonne und Mond rechnet `js/astro.js` auf dem Gerät (Meeus), geprüft gegen PyEphem.
 - Windkarte: Raster 7 × 7 in einer Open-Meteo-Abfrage. Jeder Punkt zählt als eigener Abruf (Tageslimit),
   deshalb höchstens stündlich laden und das Raster nicht vergrößern.
+- Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo, DWD. „Automatisch“ nimmt den DWD
+  nur, wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis.
+- DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
+  Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
+  Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).

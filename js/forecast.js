@@ -47,7 +47,7 @@ export function parseForecast(json) {
     t: c.time, temp: num(c.temperature_2m), feels: num(c.apparent_temperature), humidity: num(c.relative_humidity_2m),
     isDay: c.is_day !== 0, code: num(c.weather_code), wind: num(c.wind_speed_10m), dir: num(c.wind_direction_10m), gust: num(c.wind_gusts_10m),
   } : null;
-  return { tz: isValidTz(json.timezone) ? json.timezone : DEFAULT_TZ, hours, current };
+  return { tz: isValidTz(json.timezone) ? json.timezone : DEFAULT_TZ, hours, current, elevation: num(json.elevation) };
 }
 
 const values = (hours, key) => hours.map((h) => h[key]).filter((v) => v !== null);

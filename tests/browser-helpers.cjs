@@ -16,6 +16,20 @@ exports.serve = () => new Promise((ok) => {
   }).listen(0, '127.0.0.1', () => ok({ url: `http://localhost:${server.address().port}/Wetter-App/`, close: () => server.close() }));
 });
 
+/** Nachgestellte DWD-Vorhersage (Bright Sky /weather): überall 21 Grad, damit sie von Open-Meteo unterscheidbar ist. */
+exports.dwd = (url) => {
+  const q = new URL(url).searchParams;
+  const weather = [];
+  for (let t = Date.parse(q.get('date')); t <= Date.parse(q.get('last_date')); t += 3600000) {
+    weather.push({ timestamp: new Date(t).toISOString(), temperature: 21, wind_speed: 33, wind_direction: 270, wind_gust_speed: 55, precipitation: 0.2, precipitation_probability: 20, cloud_cover: 95, condition: 'rain' });
+  }
+  return { weather, sources: [{ observation_type: 'current', station_name: 'X', distance: 1, height: 1 }, { observation_type: 'forecast', station_name: 'KASSEL-CALDEN', distance: 7200, height: 277 }] };
+};
+
+/** Berg näher als das Tal: Bei bekannter Höhe des Ortes (170 m) muss das Tal gewinnen. */
+exports.stations = { sources: [{ observation_type: 'forecast', station_name: 'BERG', distance: 7100, height: 900, lat: 51.3, lon: 9.4 },
+  { observation_type: 'forecast', station_name: 'KASSEL-CALDEN', distance: 7200, height: 277, lat: 51.41, lon: 9.38 }] };
+
 /** Nachgestellte Windkarte: Je weiter nördlich, desto stärker; Wind aus West, jede Stunde 1 km/h mehr. */
 exports.wind = (nowMs, url) => {
   const q = new URL(url).searchParams;
@@ -38,7 +52,7 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin') => {
   const wind = time.map((_, i) => 14 + 10 * Math.sin(i / 9));
   const code = rain.map((r, i) => (r >= 10 ? 95 : r >= 4 ? 65 : r >= 1 ? 63 : r > 0 ? 61 : i > 96 && i < 104 ? 73 : [0, 1, 2, 3, 45][Math.floor(i / 11) % 5]));
   return {
-    timezone: tz,
+    timezone: tz, elevation: 170,
     current: { time: Math.floor(nowMs / 900000) * 900, temperature_2m: 4.3, apparent_temperature: -0.4, relative_humidity_2m: 87, is_day: 1, weather_code: 2, wind_speed_10m: 18.2, wind_direction_10m: 230, wind_gusts_10m: 41 },
     hourly: { time, temperature_2m: time.map((_, i) => 2 + 5 * wave(i) - i / 40), precipitation: rain,
       precipitation_probability: rain.map((r, i) => (r > 1 ? 100 : r > 0 ? 65 : (i * 7) % 30)), weather_code: code, is_day: isDay,

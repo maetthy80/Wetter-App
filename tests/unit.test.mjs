@@ -6,6 +6,7 @@ import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzS
 import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GRID, heading, parseWind, windGrid, windUrl } from '../js/wind-data.js';
+import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
@@ -313,4 +314,44 @@ test('Windkarte: Raster, Adresse und Böen der kommenden Stunde', () => {
   assert.ok(Math.abs(Math.abs(between) - 180) < 10, String(between));
   assert.throws(() => parseWind(list.slice(1)));
   assert.throws(() => parseWind(point));
+});
+
+test('DWD-Vorhersage: gleiche Stundenlogik wie Open-Meteo', () => {
+  const row = (iso, x) => ({ timestamp: iso, temperature: 5, wind_speed: 10, wind_direction: 200, cloud_cover: 10, condition: 'dry', precipitation: 0, precipitation_probability: 3, wind_gust_speed: 20, ...x });
+  const json = { weather: [row('2026-12-25T13:00:00+01:00'), row('2026-12-25T14:00:00+01:00', { temperature: 6 }), row('2026-12-25T15:00:00+01:00', { precipitation: 3, precipitation_probability: 80, condition: 'rain', wind_gust_speed: 60 }), row('2026-12-25T18:00:00+01:00')],
+    sources: [{ observation_type: 'forecast', station_name: 'GARMISCH-PARTENKIRCH', distance: 7667, height: 801 }] };
+  const fc = parseDwd(json, BITBURG, 'Europe/Berlin');
+  const at14 = fc.hours[1];
+  assert.deepEqual([at14.t, at14.temp, at14.mm, at14.prob, at14.gust, at14.code, at14.isDay], [sec('2026-12-25T13:00:00Z'), 6, 3, 80, 60, 63, true]);
+  assert.deepEqual([fc.hours[2].mm, fc.hours[2].gust, fc.hours[2].code], [null, null, null], 'Lücke nicht mit späteren Werten füllen');
+  assert.deepEqual(fc.station, { name: 'Garmisch-Partenkirch', km: 7.667, height: 801 });
+  assert.throws(() => parseDwd({ weather: [] }, BITBURG, 'Europe/Berlin'));
+  assert.throws(() => parseDwd({ ...json, sources: [] }, BITBURG, 'Europe/Berlin'));
+  const q = new URL(dwdUrl(BITBURG, sec('2026-12-25T23:30:00Z'), 'Europe/Berlin')).searchParams; // dort schon der 26.
+  assert.deepEqual([q.get('date'), q.get('last_date')], ['2026-12-25T23:00:00.000Z', '2027-01-02T00:00:00.000Z']);
+});
+
+test('DWD-Symbole: unsicherer Regen zeigt die Bewölkung', () => {
+  const code = (condition, precipitation, precipitation_probability, cloud_cover = 95) => dwdCode({ condition, precipitation, precipitation_probability, cloud_cover });
+  assert.equal(code('rain', 0.2, 21), 3);
+  assert.equal(code('rain', 0.2, 21, 30), 1);
+  assert.equal(code('rain', 0.4, 60), 61);
+  assert.equal(code('rain', 1.2, 40), 61, 'nennenswerter Regen immer zeigen');
+  assert.equal(code('rain', 12, 90), 65);
+  assert.equal(code('rain', 0.3, null), 61, 'gemessener Regen hat kein Risiko');
+  assert.equal(code('snow', 2, 90), 73);
+  assert.equal(code('sleet', 2, 90), 68);
+  assert.equal(code('thunderstorm', 0, 10), 95);
+  assert.equal(code('fog', 0, 0), 45);
+  assert.equal(code(undefined, undefined, undefined, null), null);
+});
+
+test('DWD-Station: Tal statt Berg', () => {
+  // Echte Stationen um Garmisch (701 m)
+  const s = (station_name, distance, height, observation_type = 'forecast') => ({ station_name, distance, height, observation_type, lat: 47.5, lon: 11.1 });
+  const json = { sources: [s('MESSUNG', 10, 700, 'current'), s('WANK', 2516, 1770), s('GARMISCH', 2517, 719), s('OBERAMMERGAU', 12337, 873)] };
+  assert.equal(pickStation(json, 701).name, 'Garmisch');
+  assert.equal(pickStation(json, 1780).name, 'Wank');
+  assert.equal(pickStation(json, null).name, 'Wank');
+  assert.equal(pickStation({ sources: [] }, 701), null);
 });

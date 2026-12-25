@@ -1,5 +1,6 @@
 import { alertState, alertsUrl, parseAlerts } from './alerts.js';
 import { buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
+import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
 import { parseRadar, radarUrl } from './radar-data.js';
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
@@ -34,7 +35,7 @@ function savePlaces() {
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.map(placeKey));
   for (const k of storedKeys()) {
-    const m = /^(forecast|alerts):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|station|alerts):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -57,20 +58,83 @@ const onChange = (place) => {
   render();
 };
 const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
+const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
 const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange, keepOnlyLatest: true });
 
+/** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
+const stations = new Map();
+const stationOf = (p) => stations.get(placeKey(p)) ?? read(`station:${placeKey(p)}`);
+async function findStation(p) {
+  const elevation = p.elev ?? forecast.get(p)?.data?.elevation ?? null;
+  const known = stationOf(p);
+  if (known && (known.elevation !== null || elevation === null)) return known;
+  try {
+    const found = pickStation(await getJson(stationsUrl(p)), elevation);
+    if (found) { stations.set(placeKey(p), found); write(`station:${placeKey(p)}`, found); }
+    return found;
+  } catch (e) {
+    if (e.kind === 'uncovered') throw e;
+    return known;
+  }
+}
+
 function refresh(force = false) {
   const p = active();
   if (!p) return;
-  forecast.load(p, force);
+  if (source === 'dwd') dwd.load(p, force);
+  else forecast.load(p, force).then(() => { if (source === 'auto' && needsBackup(p)) dwd.load(p, force); });
   alerts.load(p, force);
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(p, force);
 }
 
-const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? DEFAULT_TZ;
+const deviceTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? (p.id === 'gps' ? deviceTz() : null) ?? DEFAULT_TZ;
+
+// ---------- Quelle der Vorhersage ----------
+const SOURCE_NAMES = { auto: 'Automatisch', om: 'Open-Meteo', dwd: 'DWD' };
+let source = 'auto';
+function loadSource() { const s = read('source'); source = Object.hasOwn(SOURCE_NAMES, s ?? '') ? s : 'auto'; }
+loadSource();
+
+/** Open-Meteo ist ausgefallen und hat nichts Brauchbares mehr */
+function needsBackup(p) {
+  const e = forecast.get(p);
+  return Boolean(e?.error) && (!e.data || nowSec() - e.at > 3 * 3600);
+}
+/** Welche Vorhersage gerade zu sehen ist. backup: DWD springt für Open-Meteo ein */
+function shown(p) {
+  const [om, own] = [forecast.get(p), dwd.get(p)];
+  if (source === 'dwd') return { e: own, used: 'dwd', backup: false };
+  if (source === 'auto' && needsBackup(p) && own?.data && own.at > (om.at ?? 0)) return { e: own, used: 'dwd', backup: true };
+  return { e: om, used: 'om', backup: false };
+}
+
+/** Auswahl offen: So lange nicht neu zeichnen, sonst klappt das Menü zu */
+let picking = 0;
+document.addEventListener('pointerdown', (ev) => { picking = ev.target.closest?.('.source select') ? Date.now() : 0; });
+document.addEventListener('focusout', (ev) => { if (ev.target.closest?.('.source select')) picking = 0; });
+document.addEventListener('change', (ev) => {
+  if (!ev.target.closest?.('.source select')) return;
+  picking = 0;
+  source = ev.target.value;
+  if (!write('source', source)) toast('Die Auswahl gilt nur, bis du die App schließt.');
+  render();
+  refresh();
+  document.querySelector('main > section:not([hidden]) .source select')?.focus({ preventScroll: true });
+});
+
+function sourceHtml(view, p) {
+  const { e, used } = shown(p);
+  const s = used === 'dwd' && e?.data ? stationOf(p) ?? e.data.station : null;
+  const higher = s?.height != null && s.elevation != null ? s.height - s.elevation : 0;
+  const info = s ? `DWD-Station ${esc(s.name)}${s.km === null ? '' : `, ${s.km < 1 ? 'unter 1' : Math.round(s.km)} km entfernt`}${s.height === null ? '' : `, ${Math.round(s.height)} m hoch`}${Math.abs(higher) < 200 ? '' : `. Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`}`
+    : source === 'auto' ? 'Open-Meteo, bei Ausfall DWD' : '';
+  return `<div class="source"><label for="source-${view}">Vorhersage von</label><select id="source-${view}">${
+    Object.entries(SOURCE_NAMES).map(([k, name]) => `<option value="${k}"${k === source ? ' selected' : ''}>${name}</option>`).join('')}</select>${info ? `<small>${info}</small>` : ''}</div>`;
+}
 
 // ---------- Navigation über die Adresse (#/…), damit die Zurück-Geste funktioniert ----------
 function route() {
@@ -101,6 +165,7 @@ window.addEventListener('hashchange', () => {
 function onRoute() {
   depth = history.state?.depth ?? 0;
   if (lastRoute?.view === 'home') homeScroll = lastScroll;
+  picking = 0;
   const r = route();
   const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
   if (r.view !== 'radar') radarView?.stop();
@@ -138,8 +203,9 @@ function render() {
   $('nav').hidden = !p;
   document.body.classList.toggle('is-map', r.view === 'radar' || r.view === 'wind');
   renderTop(r, p);
-  if (r.view === 'home') renderHome(p);
-  if (r.view === 'day') renderDay(p, r.day);
+  const busy = Date.now() - picking < 30000;
+  if (r.view === 'home' && !busy) renderHome(p);
+  if (r.view === 'day' && !busy) renderDay(p, r.day);
   if (r.view === 'places') renderPlaces();
   if (r.view === 'radar') {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
@@ -147,7 +213,7 @@ function render() {
   }
   if (r.view === 'wind') {
     windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(active(), true) });
-    windView.update(p, wind.get(p), tzOf(p), forecast.get(p)?.data?.hours);
+    windView.update(p, wind.get(p), tzOf(p), shown(p).e?.data?.hours);
   }
 }
 
@@ -202,25 +268,29 @@ function alertsHtml(p, now) {
 }
 
 function forecastNotice(p, now) {
-  const e = forecast.get(p);
+  const { e, used, backup } = shown(p);
+  const retry = retryBtn(used === 'dwd' ? 'dwd' : 'forecast');
+  if (backup) {
+    return `<div class="notice"><strong>Open-Meteo ist gerade nicht verfügbar.</strong> ${esc(forecast.get(p).error.message)}. Du siehst stattdessen die Vorhersage des DWD, geladen ${age(e.at, now)}.<br>${retryBtn('forecast')}</div>`;
+  }
   if (e?.error) {
     return `<div class="notice bad" role="alert"><strong>Vorhersage konnte nicht geladen werden.</strong> ${esc(e.error.message)}. ${
-      e.data ? `Du siehst Daten von ${dateTime(e.at, tzOf(p), now)} Uhr (${age(e.at, now)}).` : 'Es sind keine älteren Daten gespeichert.'}<br>${retryBtn('forecast')}</div>`;
+      e.data ? `Du siehst Daten von ${dateTime(e.at, tzOf(p), now)} Uhr (${age(e.at, now)}).` : 'Es sind keine älteren Daten gespeichert.'}<br>${retry}</div>`;
   }
-  if (e?.data && now - e.at > 2 * 3600) return `<p class="notice">Daten sind ${age(e.at, now)} geladen worden${e.loading ? ', werden aktualisiert …' : `. ${retryBtn('forecast')}`}</p>`;
+  if (e?.data && now - e.at > 2 * 3600) return `<p class="notice">Daten sind ${age(e.at, now)} geladen worden${e.loading ? ', werden aktualisiert …' : `. ${retry}`}</p>`;
   if (!e?.data) return '<p class="notice">Vorhersage wird geladen …</p>';
   return '';
 }
 
 function tzNote(p, now) {
   const tz = tzOf(p);
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const here = deviceTz();
   return time(now, tz) === time(now, here) && dayKey(now, tz) === dayKey(now, here) ? '' :
     `<p class="stand">Alle Wetterzeiten in Ortszeit, dort ist es jetzt ${time(now, tz)} Uhr.</p>`;
 }
 
 const SOURCES = `<footer class="sources">
-  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
+  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) oder Deutscher Wetterdienst, über Bright Sky (Symbole abgeleitet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
@@ -240,8 +310,9 @@ function sunRow(p, now) {
 
 function renderHome(p) {
   const now = nowSec();
-  const e = forecast.get(p);
+  const { e } = shown(p);
   let html = alertsHtml(p, now) + forecastNotice(p, now);
+  let picked = sourceHtml('home', p);
   if (e?.data) {
     const c = currentWeather(e.data, now);
     const days = buildDays(e.data, now);
@@ -256,6 +327,8 @@ function renderHome(p) {
           ${optional(() => sunRow(p, now))}</dl>
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)}</p></section>`;
     }
+    html += picked;
+    picked = '';
     if (days.length) {
       const lo = Math.min(...days.map((d) => d.min ?? Infinity));
       const span = Math.max(1, Math.max(...days.map((d) => d.max ?? -Infinity)) - lo);
@@ -271,6 +344,7 @@ function renderHome(p) {
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
     html += tzNote(p, now);
   }
+  html += picked; // ohne Vorhersage bleibt die Auswahl trotzdem erreichbar
   html += optional(() => skyHtml(p, tzOf(p), dayKey(now, tzOf(p)), now)); // braucht kein Netz
   setHtml($('view-home'), html + SOURCES);
 }
@@ -280,7 +354,7 @@ const gustClass = (v) => (v === null || v < 50 ? '' : v < 75 ? ' g1' : ' g2');
 
 function renderDay(p, key) {
   const now = nowSec();
-  const e = forecast.get(p);
+  const { e, used } = shown(p);
   let html = forecastNotice(p, now);
   if (e?.data) {
     const { tz } = e.data;
@@ -297,7 +371,7 @@ function renderDay(p, key) {
       const rel = dayName(d.key, today, true);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
-        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>${sourceHtml('day', p)}
         <table class="hours"><thead>
           <tr><th scope="col" rowspan="2">Uhr</th><th scope="col" rowspan="2"><span class="sr">Wetter</span></th><th scope="col" rowspan="2">Temp.</th>
             <th scope="colgroup" colspan="2" class="grp">Regen</th><th scope="colgroup" colspan="2" class="grp">Wind km/h</th></tr>
@@ -312,9 +386,9 @@ function renderDay(p, key) {
             <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>`;
         }).join('')}</tbody></table>
         <p class="stand">Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur und Wind zu Beginn, Regen, Böen und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>
-        <p class="stand">Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
+        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>.'} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
     }
-  }
+  } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);
   if (scrollToNow && !routing) scrollDayToNow(); // Daten kamen erst nach dem Öffnen
 }
@@ -374,7 +448,7 @@ async function runSearch() {
     const json = await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 10, language: 'de', format: 'json' })}`);
     if (seq !== search.seq) return; // inzwischen wurde weitergetippt
     search.results = (json.results ?? []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)).map((r) => ({
-      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone,
+      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone, elev: r.elevation,
       region: [...new Set([r.admin3, r.admin2, r.admin1, r.country].filter((x) => x && x !== r.name))].slice(-3).join(', '),
     }));
     search.message = search.results.length ? '' : `Kein Ort zu „${q}“ gefunden.`;
@@ -443,7 +517,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry') (el.dataset.what === 'alerts' ? alerts : forecast).load(active(), true);
+  if (act === 'retry') ({ alerts, dwd }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
   if (act === 'gps') useGps();
   if (act === 'add') {
@@ -471,14 +545,14 @@ document.addEventListener('toggle', (ev) => {
 // Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
 setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { radarView?.stop(); windView?.stop(); } else { loadPlaces(); render(); refresh(); followGps(); } });
-addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active)$/.test(ev.key)) { loadPlaces(); onRoute(); } });
+addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active|source)$/.test(ev.key)) { loadPlaces(); loadSource(); onRoute(); } });
 addEventListener('online', () => refresh(true));
 addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });
 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), alerts.restore(p)]);
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), alerts.restore(p)]);
   onRoute();
   followGps();
 })();
