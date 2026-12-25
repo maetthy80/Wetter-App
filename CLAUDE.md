@@ -65,6 +65,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Internetanschluss), deshalb höchstens stündlich laden und das Raster nicht verfeinern.
 - Aussehen der Windkarte (Wunsch vom 25.12.2026): fließende Linien (`js/wind-flow.js`, Bewegung in `js/wind-particles.js`), weiche Farben mit auslaufendem Rand, wenige
   Zahlen, keine Pfeile. Die Linien laufen nur, solange die Seite zu sehen ist (`leave()`), bei reduzierter Bewegung stehen sie mit Pfeilspitzen.
+  Der Filter `#wind-map` in `index.html` trennt Meer und Wald, die im einfachen Grau gleich aussehen. Städte, Grenzen und Küste müssen durch die Farbe hindurch lesbar bleiben (Rückmeldung vom 25.12.2026), deshalb `mix-blend-mode` statt bloßer Deckkraft.
 - Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo (beste Mischung oder
   Modell ECMWF, UKMO, ICON, GFS), DWD. Unter dem Menü steht immer, was gerade angezeigt wird. „Automatisch“ nimmt den DWD
   nur, wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis.

@@ -336,8 +336,14 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .map-switch button { min-height: 2.75rem; padding: 0 1rem; border: 0; background: none; color: var(--text); }
 .map-switch button[aria-pressed=true] { background: var(--accent); color: var(--card); font-weight: 700; }
 .wind-layer { opacity: .72; }
+/* Farbe wie Tusche über der Karte: Grenzen und Ortsnamen bleiben in voller Stärke lesbar */
+#view-wind .leaflet-overlay-pane { mix-blend-mode: multiply; }
 .wind-flow { pointer-events: none; }
-#view-wind .leaflet-tile-pane { filter: grayscale(1) contrast(.9); } /* Die Farbe gehört dem Wind */
+#view-wind .leaflet-tile-pane { filter: url(#wind-map); } /* Die Farbe gehört dem Wind */
 .wind-mark { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #0a1c2c, 0 0 4px #0a1c2ccc, 0 1px 6px #0a1c2c99; }
 .wind-legend { flex-wrap: wrap; } .wind-legend i { flex: 0 0 100%; border-radius: .25rem; margin-bottom: .15rem; }
-@media (prefers-color-scheme: dark) { #view-wind .leaflet-tile-pane { filter: invert(1) grayscale(1) brightness(.75) contrast(.9); } }
+@media (prefers-color-scheme: dark) {
+  #view-wind .leaflet-overlay-pane { mix-blend-mode: screen; }
+  .wind-layer { opacity: .6; }
+  #view-wind .leaflet-tile-pane { filter: url(#wind-map) invert(1) contrast(.9); }
+}

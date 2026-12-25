@@ -2,7 +2,7 @@
 import { calm } from './map.js';
 import { Particles, RIM, TAIL, TICK } from './wind-particles.js';
 
-const AREA = 620; // Bildpunkte je Teilchen
+const AREA = 850; // Bildpunkte je Teilchen
 const MOST = 480;
 const FRAME = 14; // ms: auf Bildschirmen mit 120 Hz nur jedes zweite Bild rechnen
 

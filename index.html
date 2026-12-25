@@ -27,6 +27,11 @@
     <section id="view-home" hidden></section>
     <section id="view-day" hidden></section>
     <section id="view-radar" hidden></section>
+    <!-- Grundkarte der Windkarte in Grau: Meer dunkler, Wald wie Land (beide wären im üblichen Grau gleich), Grenzen kräftig -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wind-map" color-interpolation-filters="sRGB">
+      <feColorMatrix values=".7 .9 -.6 0 0  .7 .9 -.6 0 0  .7 .9 -.6 0 0  0 0 0 1 0"/>
+      <feComponentTransfer><feFuncR type="table" tableValues="0 0 .15 .5 .93 1"/><feFuncG type="table" tableValues="0 0 .15 .5 .93 1"/><feFuncB type="table" tableValues="0 0 .15 .5 .93 1"/></feComponentTransfer>
+    </filter></svg>
     <section id="view-wind" hidden></section>
     <section id="view-sky" hidden></section>
     <section id="view-tide" hidden></section>
