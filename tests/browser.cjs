@@ -249,17 +249,25 @@ const tests = {
     await p.done();
   },
 
-  async 'Sonne und Mond: heute, anderer Tag und ohne Vorhersage'(b, url) {
-    const p = await open(b, url, { mocks: { forecast: () => 'offline', dwd: () => 'offline' } });
+  async 'Sonne und Mond: eigene Seite, auch ohne Vorhersage'(b, url) {
+    const p = await open(b, url, { hash: '#/sonne', mocks: { forecast: () => 'offline', dwd: () => 'offline' } });
     await p.sees('.sky', 'Abnehmender Mond'); // braucht keinen Dienst
     assert.match((await p.locator('.sky-times').first().innerText()).replace(/\s+/g, ' '), /Aufgang 08:2\d ↓ Untergang 16:1\d/); // Kassel am 25.12.
     assert.equal(await p.locator('.sky .sky-sun').count(), 1);
+    assert.equal(await p.locator('.day-head a').count(), 1, 'heute führt nur ein Pfeil weiter'); assert.equal(await p.locator('.back').count(), 0);
+    await p.click('.day-head a'); await p.sees('#view-sky', 'Morgen, Samstag, 26. Dezember');
+    assert.equal(await p.locator('.sky .sky-sun').count(), 0, 'kein aktueller Stand an anderen Tagen'); assert.ok(!(await p.text('.sky')).includes('Jetzt'));
+    await p.click('[data-nav=sky]'); await p.sees('#view-sky', 'Heute');
+    for (const bad of ['2026-13-99', '2020-01-01']) { await p.evaluate((x) => { location.hash = `#/sonne/${x}`; }, bad); await p.sees('#view-sky', 'Heute, Freitag'); }
+    // Startseite: nur eine Zeile, die zur Seite führt. Tagesansicht: Link zum selben Tag und zurück
     p.m.forecast = () => ({ json: H.forecast(p.t) });
-    await p.click('[data-what=forecast]'); await p.sees('.now', 'Sonnenaufgang');
-    await p.locator('.days a').nth(2).click();
-    await p.sees('#view-day', 'Sonne und Mond');
-    assert.equal(await p.locator('#view-day .sky .sky-sun').count(), 0, 'kein aktueller Stand an anderen Tagen');
-    assert.ok(!(await p.text('#view-day .sky')).includes('Jetzt'));
+    await p.click('[data-nav=home]'); await p.click('[data-what=forecast]'); await p.sees('.now', 'Sonnenaufgang');
+    assert.equal(await p.locator('#view-home .sky').count(), 0);
+    await p.click('.now-sky'); await p.waitForSelector('#view-sky:not([hidden])'); await p.sees('#view-sky', 'Heute, Freitag'); assert.equal(await p.getAttribute('[data-nav=sky]', 'aria-current'), 'page');
+    await p.click('[data-nav=home]'); await p.locator('.days a').nth(2).click();
+    assert.equal(await p.locator('#view-day .sky').count(), 0);
+    await p.click('.day-sum a'); await p.waitForSelector('#view-sky:not([hidden])'); await p.sees('#view-sky', 'Sonntag, 27. Dezember');
+    await p.click('.back'); await p.waitForSelector('#view-day:not([hidden])'); await p.sees('#view-day', '27. Dezember');
     await p.done();
   },
 
@@ -362,7 +370,7 @@ const tests = {
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/sonne', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
         assert.ok(wide <= width, `${width}px ${h}: ${wide}`);

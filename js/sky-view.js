@@ -49,6 +49,13 @@ export function moonIcon({ light, waxing }, south) {
 
 const pair = (ev, tz) => `<dl class="sky-times"><div><dt><span aria-hidden="true">↑</span> Aufgang</dt><dd>${clock(ev.rise, tz)}</dd></div><div><dt><span aria-hidden="true">↓</span> Untergang</dt><dd>${clock(ev.set, tz)}</dd></div></dl>`;
 
+/** Kleine Mondscheibe für die Startseite */
+export function moonNow(place, tz, now) {
+  const key = dayKey(now, tz);
+  const phase = moonPhase(now, startOfDay(key, tz), startOfDay(addDays(key, 1), tz));
+  return `${moonIcon(phase, place.lat < 0)}<span class="sr">${phase.name}. Mehr zu Sonne und Mond</span>`;
+}
+
 /** now = null zeigt den Tag ohne aktuellen Stand */
 export function skyHtml(place, tz, key, now) {
   const start = startOfDay(key, tz);
@@ -67,20 +74,20 @@ export function skyHtml(place, tz, key, now) {
   }
   const sunMore = sun.always !== null ? `${sunText(sun, tz)} an diesem Tag` : `${sun.length === null ? '' : `Tageslänge ${duration(sun.length)}<br>`}Höchststand ${deg(sun.noonAlt)} um ${clock(sun.noon, tz)} Uhr`;
 
-  let moonNow = '';
+  let moonLine = '';
   if (now !== null) {
     const p = moonPosition(now, place);
     const visible = moon.always !== null ? moon.always : p.alt > 0;
-    moonNow = visible ? `Jetzt ${p.alt < 1 ? 'am Horizont' : `${deg(p.alt)} hoch`}, Richtung ${windFrom(p.az)}<br>` : 'Jetzt unter dem Horizont<br>';
+    moonLine = visible ? `Jetzt ${p.alt < 1 ? 'am Horizont' : `${deg(p.alt)} hoch`}, Richtung ${windFrom(p.az)}<br>` : 'Jetzt unter dem Horizont<br>';
   }
   const missing = moon.always !== null ? `Mond geht an diesem Tag nicht ${moon.always ? 'unter' : 'auf'}<br>`
     : moon.rise === null ? 'Kein Mondaufgang an diesem Tag<br>' : moon.set === null ? 'Kein Monduntergang an diesem Tag<br>' : '';
   const next = [['Vollmond', nextPhase(end, 180)], ['Neumond', nextPhase(end, 0)]].filter(([, t]) => t !== null).sort((a, b) => a[1] - b[1])
     .map(([name, t]) => { const k = dayKey(t, tz); return `${name} ${weekday(k)} ${dayDate(k)}`; }).join(', ');
 
-  return `<section aria-label="Sonne und Mond"><h2>Sonne und Mond</h2><div class="card sky">
+  return `<section aria-label="Sonne und Mond"><div class="card sky">
     <h3>Sonne</h3>${pair(sun, tz)}${curve(place, start, end, sun, now)}<p>${sunNow}${sunMore}</p>
     <div class="sky-moon"><h3>Mond</h3>${pair(moon, tz)}
-      <div class="sky-phase">${moonIcon(phase, place.lat < 0)}<p><strong>${phase.name}</strong>${phase.at === null ? '' : ` um ${clock(phase.at, tz)} Uhr`}<br>${Math.round(phase.light * 100)} % beleuchtet<br>${moonNow}${missing}Danach: ${next}</p></div></div>
+      <div class="sky-phase">${moonIcon(phase, place.lat < 0)}<p><strong>${phase.name}</strong>${phase.at === null ? '' : ` um ${clock(phase.at, tz)} Uhr`}<br>${Math.round(phase.light * 100)} % beleuchtet<br>${moonLine}${missing}Danach: ${next}</p></div></div>
     <p class="stand">Auf dem Gerät berechnet, für freien Horizont. Berge und Häuser verschieben die Zeiten.</p></div></section>`;
 }

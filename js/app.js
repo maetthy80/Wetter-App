@@ -8,8 +8,8 @@ import { parseRadar, radarUrl } from './radar-data.js';
 import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.js';
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
-import { skyHtml, sunText, sunTimes } from './sky-view.js';
-import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
+import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
+import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
 import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
@@ -196,6 +196,8 @@ function route() {
   const day = /^#\/tag\/(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (h === '#/orte' || !active()) return { view: 'places' };
   if (day) return { view: 'day', day: day[1] };
+  const sky = /^#\/sonne(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
+  if (sky) return { view: 'sky', day: sky[1] };
   if (h === '#/radar') return { view: 'radar' };
   if (h === '#/wind') return { view: 'wind' };
   return { view: 'home' };
@@ -245,7 +247,7 @@ function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el
 function render() {
   const r = route();
   const p = active();
-  for (const v of ['home', 'day', 'radar', 'wind', 'places']) $(`view-${v}`).hidden = v !== r.view;
+  for (const v of ['home', 'day', 'radar', 'wind', 'sky', 'places']) $(`view-${v}`).hidden = v !== r.view;
   for (const a of document.querySelectorAll('[data-nav]')) {
     const on = a.dataset.nav === (r.view === 'day' ? 'home' : r.view);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -256,6 +258,7 @@ function render() {
   const busy = Date.now() - picking < 30000;
   if (r.view === 'home' && !busy) renderHome(p);
   if (r.view === 'day' && !busy) renderDay(p, r.day);
+  if (r.view === 'sky') renderSky(p, r.day);
   if (r.view === 'places') renderPlaces();
   if (r.view === 'radar') {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
@@ -272,7 +275,7 @@ function renderTop(r, p) {
   if (r.view === 'places') html = '<h1>Orte</h1>';
   else {
     const title = `<h1><a href="#/orte" class="place">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}<span aria-hidden="true" class="chev">▾</span></a></h1>`;
-    html = (r.view === 'day' ? '<button type="button" class="back" data-act="back" aria-label="Zurück zur Übersicht">‹</button>' : '') + title;
+    html = (r.view === 'day' || (r.view === 'sky' && r.day) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
     if (r.view !== 'home') html += alertBadge(p);
   }
   setHtml($('top'), html);
@@ -350,13 +353,27 @@ const SOURCES = `<footer class="sources">
 /** Zusatzinhalte dürfen nie Warnungen oder Vorhersage mitreißen: Bei einem Fehler entfallen nur sie selbst. */
 function optional(fn) { try { return fn(); } catch (e) { console.error(e); return ''; } }
 
-/** Auf- und Untergang direkt beim aktuellen Wetter */
+/** Auf- und Untergang und Mondphase beim aktuellen Wetter, führt zur Seite "Sonne und Mond" */
 function sunRow(p, now) {
   const tz = tzOf(p);
   const sun = sunTimes(p, tz, dayKey(now, tz));
-  if (sun.always !== null) return `<div class="wide"><dt>Sonne</dt><dd>${sunText(sun, tz)}</dd></div>`;
   const cell = (label, arrow, t) => (t === null ? '' : `<div><dt>${label}</dt><dd><span class="sun-arrow" aria-hidden="true">${arrow}</span>${time(t + 30, tz)} Uhr</dd></div>`);
-  return cell('Sonnenaufgang', '↑', sun.rise) + cell('Sonnenuntergang', '↓', sun.set);
+  const times = sun.always !== null ? `<div><dt>Sonne</dt><dd>${sunText(sun, tz)}</dd></div>` : cell('Sonnenaufgang', '↑', sun.rise) + cell('Sonnenuntergang', '↓', sun.set);
+  return `<a class="now-sky" href="#/sonne"><dl>${times}</dl>${moonNow(p, tz, now)}<span class="chev" aria-hidden="true">›</span></a>`;
+}
+
+/** Eigene Seite für Sonne und Mond. Braucht keine Vorhersage und kein Netz. */
+function renderSky(p, day) {
+  const now = nowSec();
+  const tz = tzOf(p);
+  const today = dayKey(now, tz);
+  let key = today;
+  try { if (day && addDays(day, 0) === day && day > today) key = day; } catch { /* ungültiges Datum: heute */ }
+  const nav = (to, dir, label) => (to < today ? '<span class="round" aria-hidden="true"></span>' : `<a class="round" href="#/sonne/${to}" data-act="day" aria-label="${label}: ${dayDateLong(to)}">${dir}</a>`);
+  const rel = dayName(key, today, true);
+  setHtml($('view-sky'), `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}
+    <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(key)}</h2>${nav(addDays(key, 1), '›', 'Nächster Tag')}</div>
+    ${optional(() => skyHtml(p, tz, key, key === today ? now : null)) || '<p class="notice bad">Sonne und Mond lassen sich gerade nicht berechnen.</p>'}${tzNote(p, now)}`);
 }
 
 function renderHome(p) {
@@ -375,7 +392,7 @@ function renderHome(p) {
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
           ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}
-          ${optional(() => sunRow(p, now))}</dl>
+          </dl>${optional(() => sunRow(p, now))}
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)}</p></section>`;
     }
     html += picked;
@@ -404,7 +421,6 @@ function renderHome(p) {
     html += tzNote(p, now);
   }
   html += picked; // ohne Vorhersage bleibt die Auswahl trotzdem erreichbar
-  html += optional(() => skyHtml(p, tzOf(p), dayKey(now, tzOf(p)), now)); // braucht kein Netz
   setHtml($('view-home'), html + SOURCES);
 }
 
@@ -480,7 +496,7 @@ function renderDay(p, key) {
       const past = d.hours.filter((h) => h.t + 3600 <= now);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
-        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>`;
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => `<a href="#/sonne/${d.key}">${sunText(sunTimes(p, tz, d.key), tz)}</a>`)}</p>`;
       if (weekTwo) html += partsHtml(d, tz);
       else {
         html += `${optional(() => chartHtml(d.hours, { tz, now, picked: chartHour, range }))}
@@ -504,7 +520,7 @@ function renderDay(p, key) {
         <p class="stand">Stunde antippen für gefühlte Temperatur, UV-Wert, Sonne und Wolken. Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur, Wind, UV-Wert und Wolken zu Beginn, Regen, Böen, Sonne und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>`;
       }
       html += `${optional(() => accuracyHtml(p, d.key, i, now))}${sourceHtml('day', p)}
-        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${used === 'dwd' ? '' : `, ${SOURCES_LIST[used].text}.`} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
+        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${used === 'dwd' ? '' : `, ${SOURCES_LIST[used].text}.`} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
     }
   } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);

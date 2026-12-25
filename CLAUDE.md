@@ -17,7 +17,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 4. Amtliche DWD-Warnungen für den Ort, oben in der App, mit Stufe, Zeitraum, Beschreibung und
    Verhaltenshinweis
 5. Ortssuche, Standort per GPS, mehrere gespeicherte Orte (nur lokal auf dem Gerät)
-6. Sonne und Mond (Wunsch vom 25.12.2026): Auf- und Untergang, Sonnenstand, Mondphase
+6. Sonne und Mond (Wunsch vom 25.12.2026): Auf- und Untergang, Sonnenstand, Mondphase; eigene Seite
+   `#/sonne`, auf der Startseite nur eine Zeile mit den Zeiten
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 8. Tageskurve über der Stundenliste, Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
 
