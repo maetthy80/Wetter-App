@@ -31,12 +31,14 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), ...mocks };
+  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
   await page.route('https://api.brightsky.dev/radar**', answer('radar'));
+  await page.route('https://api.rainviewer.com/**', answer('rvIndex'));
+  await page.route('https://tilecache.rainviewer.com/**', answer('rvTile'));
   await page.route('https://api.brightsky.dev/weather**', answer('dwd'));
   await page.route('https://api.brightsky.dev/sources**', answer('stations'));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: TILE, contentType: 'image/png', headers: ALLOW }));
@@ -160,7 +162,7 @@ const tests = {
     await p.done();
   },
 
-  async 'Ort im Ausland: keine DWD-Warnungen, kein Radar, Ortszeit'(b, url) {
+  async 'Ort im Ausland: keine DWD-Warnungen, Radar gestört, Ortszeit'(b, url) {
     const ny = { id: 'ny', name: 'New York', region: 'USA', lat: 40.71, lon: -74, tz: 'America/New_York' };
     const p = await open(b, url, { place: ny, now: Date.parse('2026-12-26T03:30:00Z'), mocks: {
       alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }),
@@ -168,7 +170,55 @@ const tests = {
     await p.sees('#view-home', 'Der DWD warnt nur für Deutschland'); await p.sees('#view-home', 'dort ist es jetzt 22:30 Uhr');
     await p.sees('.days li:first-child', '25.12.'); // in Berlin ist schon der 26.
     await p.click('.days a'); await p.sees('.is-now', '22:00');
-    await p.click('[data-nav=radar]'); await p.sees('#radar-msg', 'kein Radar');
+    await p.click('[data-nav=radar]'); await p.sees('#radar-msg', 'Es ist unbekannt, ob es regnet'); assert.equal(await p.text('#radar-here'), '–');
+    await p.done();
+  },
+
+  async 'Radar im Ausland: Lage, Mengen, Lücken, sparsame Abfragen und Ausfall'(b, url) {
+    const syd = { id: 's', name: 'Sydney', region: 'New South Wales, Australien', lat: -33.87, lon: 151.21, tz: 'Australia/Sydney' };
+    const spots = { Sydney: [-33.87, 151.21], Gosford: [-33.2, 151.6], Wollongong: [-34.42, 151.0], Katoomba: [-33.71, 150.31] };
+    const rv = H.rainviewer(NOW, Object.values(spots), 151.95);
+    let tiles = 0; let dwd = 0;
+    const p = await open(b, url, { place: syd, hash: '#/radar', mocks: { rvIndex: rv.index, rvTile: (u) => { tiles++; return rv.tile(u); }, radar: () => { dwd++; return { status: 404, json: {} }; } } });
+    await p.sees('#radar-time', '01:10 Uhr'); await p.sees('#radar-kind', 'letzte Messung'); await p.sees('#radar-here', 'ca. 5,6 mm/Std.');
+    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-stand', 'keine Vorhersage'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
+    await p.waitForTimeout(400);
+    const res = await p.evaluate((cities) => {
+      const c = document.querySelector('canvas.radar-layer'); const box = c.getBoundingClientRect(); const pin = document.querySelector('.pin').getBoundingClientRect();
+      const img = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const world = 256 * 2 ** 8;
+      const merc = ([lat, lon]) => [((lon + 180) / 360) * world, (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * world];
+      const o = merc(cities.Sydney); const out = {};
+      for (const [name, pos] of Object.entries(cities)) {
+        const m = merc(pos); const want = [pin.x + pin.width / 2 + m[0] - o[0], pin.y + pin.height / 2 + m[1] - o[1]];
+        let n = 0; let sx = 0; let sy = 0;
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+          if (!img[(y * c.width + x) * 4 + 3]) continue;
+          const X = box.x + ((x + 0.5) / c.width) * box.width; const Y = box.y + ((y + 0.5) / c.height) * box.height;
+          if (Math.hypot(X - want[0], Y - want[1]) < 25) { n++; sx += X; sy += Y; }
+        }
+        out[name] = n ? Math.hypot(sx / n - want[0], sy / n - want[1]) * 40075 * Math.cos((33.9 * Math.PI) / 180) / world : null;
+      }
+      const g = document.querySelector('canvas.radar-gaps'); const gd = g.getContext('2d').getImageData(0, 256, 512, 1).data;
+      return { out, west: gd[3], east: gd[511 * 4 + 3] };
+    }, spots);
+    for (const [name, km] of Object.entries(res.out)) assert.ok(km !== null && km < 1, `${name} liegt ${km} km daneben`);
+    assert.ok(res.west === 0 && res.east > 100, 'graue Fläche nur ohne Radar');
+    assert.equal(await p.getAttribute('#radar-slider', 'max'), '12');
+    await p.fill('#radar-slider', '0'); await p.sees('#radar-time', '23:10'); await p.sees('#radar-kind', 'gemessen, −120 Min.');
+    await p.click('#radar-play'); await p.waitForTimeout(1500); await p.click('#radar-play');
+    assert.notEqual(await p.inputValue('#radar-slider'), '0');
+    // Zehn Minuten später kommt nur das neue Bild dazu
+    const before = tiles; const next = H.rainviewer(NOW + 600000, []);
+    p.m.rvIndex = next.index; p.m.rvTile = (u) => { tiles++; return next.tile(u); };
+    await p.later(600000); await p.click('[data-nav=home]'); await p.click('[data-nav=radar]');
+    await p.sees('#radar-here', 'ca. 5,6'); await p.fill('#radar-slider', '12'); await p.sees('#radar-here', 'kein Regen'); await p.sees('#radar-time', '01:20');
+    assert.ok(tiles - before <= 4 && tiles - before === before / 14, `${tiles - before} neue Kacheln, vorher ${before}`);
+    p.m.rvIndex = () => 'offline'; await p.later(3600000); await p.click('[data-nav=home]'); await p.click('[data-nav=radar]');
+    await p.sees('#radar-msg', 'Radar nicht verfügbar'); await p.sees('#radar-msg', 'letzten Stand');
+    // Kein Radar weit und breit: Hinweis statt "trocken"
+    const none = H.rainviewer(p.t, [], -999); p.m.rvIndex = none.index; p.m.rvTile = none.tile;
+    await p.reload(); await p.sees('#radar-msg', 'kein Radar in der Nähe'); assert.equal(await p.text('#radar-here'), '–');
+    assert.equal(dwd, 0, 'keine Abfrage beim DWD');
     await p.done();
   },
 

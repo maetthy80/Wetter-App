@@ -17,5 +17,6 @@ Ohne Server, ohne Konto, ohne Tracking. Orte werden nur auf dem Gerät gespeiche
 ## Quellen
 Vorhersage: Open-Meteo oder Deutscher Wetterdienst (wählbar) · Ortssuche: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, Ortsnamen von GeoNames) ·
 Warnungen und Radar: [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) ·
+Radar im Ausland: [RainViewer](https://www.rainviewer.com/) ·
 Karte: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ·
 Kartenbibliothek: Leaflet (BSD-2, siehe `vendor/leaflet/LICENSE`)

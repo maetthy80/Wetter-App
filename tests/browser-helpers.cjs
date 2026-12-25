@@ -61,3 +61,29 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
     daily: { sunrise: time.filter((_, i) => i % 24 === 0).map((t) => t + 8.2 * 3600), sunset: time.filter((_, i) => i % 24 === 0).map((t) => t + 16.6 * 3600) },
   };
 };
+
+const zlib = require('node:zlib');
+/** PNG aus einer Funktion (x, y) => [r, g, b, a] */
+exports.png = (size, at) => {
+  const raw = Buffer.alloc(size * (size * 4 + 1));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) raw.set(at(x, y), y * (size * 4 + 1) + 1 + x * 4);
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), body.length + 4); return out; };
+  const head = Buffer.alloc(13); head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+};
+/** Nachgestelltes RainViewer: Regenflecken (5 km) an den Orten spots, Radar nur westlich von edge (Längengrad) */
+exports.rainviewer = (nowMs, spots, edge = 999) => {
+  const last = Math.floor(nowMs / 600000) * 600 - 600;
+  const world = 512 * 64;
+  const px = spots.map(([lat, lon]) => [((lon + 180) / 360) * world, (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * world, 5 / ((40075 * Math.cos((lat * Math.PI) / 180)) / world)]);
+  return {
+    index: () => ({ json: { version: '2.0', host: 'https://tilecache.rainviewer.com', radar: { past: Array.from({ length: 13 }, (_, i) => ({ time: last - (12 - i) * 600, path: `/v2/radar/t${last - (12 - i) * 600}` })), nowcast: [] } } }),
+    tile: (url) => {
+      const m = /\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(?:2\/0_0|0\/0_0)\.png/.exec(url).slice(1).map(Number);
+      const [X, Y] = [m[2] * 512, m[3] * 512];
+      const cover = url.includes('/coverage/');
+      return { contentType: 'image/png', body: exports.png(512, (x, y) => (cover ? (((X + x) / world) * 360 - 180 < edge ? [255, 255, 255, 0] : [0, 0, 0, 255])
+        : px.some(([a, b, r]) => Math.hypot(X + x + 0.5 - a, Y + y + 0.5 - b) < r) ? [255, 238, 0, 255] : [0, 0, 0, 0])) };
+    },
+  };
+};

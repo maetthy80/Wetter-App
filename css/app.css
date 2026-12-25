@@ -208,6 +208,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
 .leaflet-touch .leaflet-bar a, .leaflet-bar a { width: 2.75rem; height: 2.75rem; line-height: 2.75rem; background: var(--card); color: var(--text); border-color: var(--line); }
 .radar-layer { opacity: .9; }
+.radar-gaps { opacity: .8; }
 .radar-border { stroke: #333; }
 .pin { border-radius: 50%; background: #e0115f; border: 3px solid #fff; box-shadow: 0 0 0 2px #0008; }
 @media (prefers-color-scheme: dark) {

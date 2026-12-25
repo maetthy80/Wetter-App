@@ -3,11 +3,13 @@
 import { levelColor, levelOf } from './radar-data.js';
 
 const BLOCK = 25; // Kantenlänge der Suchblöcke in km
-const REACH = 10; // größte Verschiebung je 5 Minuten in km, entspricht 120 km/h
+const REACH = 10; // größte Verschiebung je 5 Minuten in Rasterpunkten (etwa km), entspricht 120 km/h
 const TILE = 8; // so fein wird das Bewegungsfeld beim Zeichnen aufgelöst
 
-/** Bewegungsfeld von a nach b (Raster w x h) in Kilometern je Bildschritt. */
-export function estimateMotion(a, b, w, h) {
+/** Bewegungsfeld von a nach b (Raster w x h) in Rasterpunkten je Bildschritt. step: Abstand der Bilder in Sekunden */
+export function estimateMotion(a, b, w, h, step = 300) {
+  const reach = Math.round((REACH * step) / 300);
+  const caution = 0.004 * (REACH / reach) ** 2;
   const n = w * h;
   const la = new Uint8Array(n);
   const lb = new Uint8Array(n);
@@ -39,7 +41,7 @@ export function estimateMotion(a, b, w, h) {
             sum += Math.abs(la[y * w + x] - lb[yy * w + xx]); count++;
           }
         }
-        return count < 40 ? Infinity : (sum / count) * (1 + 0.004 * (dx * dx + dy * dy)); // im Zweifel die kleinere Bewegung
+        return count < 40 ? Infinity : (sum / count) * (1 + caution * (dx * dx + dy * dy)); // im Zweifel die kleinere Bewegung
       };
       let wetA = 0; let wetB = 0;
       for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
@@ -51,7 +53,7 @@ export function estimateMotion(a, b, w, h) {
       costs[by * nx + bx] = { cost, still };
       if (!still || still === Infinity) continue; // trocken, unverändert oder zu wenig Daten
       let best = still; let mx = 0; let my = 0;
-      for (let dy = -REACH; dy <= REACH; dy += 2) for (let dx = -REACH; dx <= REACH; dx += 2) {
+      for (let dy = -reach; dy <= reach; dy += 2) for (let dx = -reach; dx <= reach; dx += 2) {
         const c = cost(dx, dy);
         if (c < best) { best = c; mx = dx; my = dy; }
       }

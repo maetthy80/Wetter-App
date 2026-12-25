@@ -11,8 +11,8 @@ export function createMap(el, credit, onTiles, options) {
   const map = L.map(el, { minZoom: 6, maxZoom: 13, zoomControl: false, attributionControl: false, ...options });
   L.control.zoom({ zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
   L.control.attribution({ prefix: false }).addTo(map)
-    .addAttribution('Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende')
-    .addAttribution(credit);
+    .addAttribution('Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende');
+  if (credit) map.attributionControl.addAttribution(credit);
   let failed = 0;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 })
     .on('loading', () => { failed = 0; })

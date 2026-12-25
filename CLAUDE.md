@@ -13,6 +13,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 2. **WICHTIGSTE ANSICHT:** Tag antippen, dann alle Stunden als gut lesbare Liste: Uhrzeit, Symbol,
    Temperatur, Regenwahrscheinlichkeit, Regenmenge, Wind und Böen
 3. Regenradar auf Karte mit Zeitregler: letzte Stunde bis +2 Stunden
+   (im Ausland die letzten 2 Stunden)
 4. Amtliche DWD-Warnungen für den Ort, oben in der App, mit Stufe, Zeitraum, Beschreibung und
    Verhaltenshinweis
 5. Ortssuche, Standort per GPS, mehrere gespeicherte Orte (nur lokal auf dem Gerät)
@@ -49,6 +50,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Bright Sky antwortet außerhalb des DWD-Gebiets mit 404 (Text "not covered" bzw. "outside").
 - Open-Meteo: Regen, Wahrscheinlichkeit und Böen gelten für die vergangene Stunde. `js/forecast.js`
   verschiebt sie, damit die Zeile 14:00 für 14 bis 15 Uhr gilt. Zeiten kommen als `unixtime`.
+- Radar im Ausland (Wunsch vom 25.12.2026): `js/radar-abroad.js` nutzt RainViewer (nur private Nutzung, ohne Schlüssel, höchstens
+  100 Abfragen je Minute, letzte 2 Stunden, keine Vorhersage). Maßgeblich ist die Reichweite der DWD-Radare (160 km), nicht das
+  Raster: Dahinter meldet Bright Sky 0, was fälschlich „trocken“ hieße (etwa Wien). Flächen ohne Radar grau zeigen.
 - Radaranimation: `js/radar-motion.js` schätzt die Zugrichtung und berechnet Zwischenbilder, nur beim
   Abspielen (vier Bilder per B-Spline, sonst pulsiert es alle 5 Minuten). `Tween.draw` ist zeitkritisch:
   Änderungen mit gedrosselter CPU messen. Angehalten muss immer das echte 5-Minuten-Bild zu sehen sein.

@@ -3,6 +3,7 @@ import { MODELS, buildDays, currentWeather, forecastUrl, hourAt, parseForecast }
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
 import { groupPlaces, placeArea } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
+import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.js';
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { skyHtml, sunText, sunTimes } from './sky-view.js';
@@ -62,7 +63,9 @@ const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseF
 const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
-const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
+const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
+  name: 'radar', url: (p, now) => (hasDwdRadar(p) ? radarUrl(p, now) : RAINVIEWER_INDEX), parse: (json, p) => (hasDwdRadar(p) ? parseRadar(json) : parseRainviewer(json, p)),
+  saves: hasDwdRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
 const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange: () => render(), keepOnlyLatest: true }); // je Gebiet, nicht je Ort
 
 /** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
@@ -256,7 +259,7 @@ function render() {
   if (r.view === 'places') renderPlaces();
   if (r.view === 'radar') {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
-    radarView.update(p, radar.get(p), tzOf(p));
+    radarView.update(p, radar.get(p), tzOf(p), !hasDwdRadar(p));
   }
   if (r.view === 'wind') {
     windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(windArea(active()), true) });
@@ -339,6 +342,7 @@ function tzNote(p, now) {
 const SOURCES = `<footer class="sources">
   <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) oder Deutscher Wetterdienst, über Bright Sky (Symbole abgeleitet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
+  <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
 </footer>`;

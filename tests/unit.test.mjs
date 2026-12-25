@@ -11,6 +11,7 @@ import { groupPlaces, placeArea } from '../js/places.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
+import { cropFor, hasDwdRadar, lookupFor, rainOf } from '../js/radar-abroad.js';
 import { Tween, estimateMotion, smoothInTime } from '../js/radar-motion.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
@@ -382,4 +383,34 @@ test('Orte: Land und Region, auch bei früher gespeicherten Orten', () => {
   const g = groupPlaces([{ id: 1, name: 'Ötztal', region: 'Tirol, Österreich' }, { id: 2, name: 'Zell', region: 'Salzburg, Österreich' }], { country: 'Spanien', state: 'X' });
   assert.deepEqual([g.country, g.state, g.groups.map((x) => x.state), g.states.length], [null, null, ['Salzburg', 'Tirol'], 2]);
   assert.deepEqual(groupPlaces([], undefined).groups, []);
+});
+
+test('Radar im Ausland: Zuständigkeit, Mengen und Lage des Ausschnitts', () => {
+  for (const [lat, lon] of [[55.02, 8.44], [47.55, 13.03], [51.15, 14.99], [49.61, 6.13], [47.8, 13.04]]) assert.ok(hasDwdRadar({ lat, lon }), `${lat}, ${lon}`);
+  for (const [lat, lon] of [[48.21, 16.37], [48.86, 2.35], [-33.87, 151.21], [40.71, -74]]) assert.ok(!hasDwdRadar({ lat, lon }), `${lat}, ${lon}`);
+  const mm = (...rgba) => toMmPerHour(rainOf(...rgba));
+  assert.equal(rainOf(0, 0, 0, 0), 0);
+  assert.equal(rainOf(206, 192, 135, 150), 0, 'schwache Echos sind kein Regen');
+  assert.ok(Math.abs(mm(0x88, 0xdd, 0xee, 255) - 0.32) < 0.07); // 15 dBZ nach Marshall und Palmer
+  assert.ok(Math.abs(mm(0xff, 0xee, 0, 255) - 5.62) < 0.07); // 35 dBZ
+  assert.equal(rainOf(1, 2, 3, 255), null, 'unbekannte Farbe');
+  for (const place of [{ lat: -33.87, lon: 151.21 }, { lat: 64.15, lon: -21.94 }, { lat: -17, lon: 179.9 }, { lat: 0, lon: 0 }]) {
+    const c = cropFor(place);
+    const cell = (c.bounds.east - c.bounds.west) / c.n;
+    const x = c.here % c.n; const y = Math.floor(c.here / c.n);
+    assert.ok(Math.abs(c.bounds.west + (x + 0.5) * cell - place.lon) <= cell / 2 + 1e-9, 'Ort liegt in seinem Bildpunkt');
+    assert.ok(place.lat < c.bounds.north && place.lat > c.bounds.south && Math.abs((c.bounds.north + c.bounds.south) / 2 - place.lat) < 0.05, `Zeile ${y}`);
+    assert.ok(c.tiles.length <= 4 && c.tiles.every((t) => t.x >= 0 && t.x < 64 && t.y >= 0 && t.y < 64));
+  }
+  const c = cropFor({ lat: 10, lon: 10 });
+  const covered = new Uint8Array(c.n ** 2).fill(1); covered[0] = 0;
+  const k = lookupFor(c, covered);
+  assert.equal(k.index[0], -1); assert.equal(k.index.at(-1), c.n ** 2 - 1);
+});
+
+test('Radaranimation: 10-Minuten-Bilder erlauben die doppelte Verschiebung', () => {
+  const [w, h] = [200, 200];
+  const blob = (cx) => { const v = new Uint16Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.hypot(x - cx, y - 100); if (d < 30) v[y * w + x] = 300 - d * 8 + ((x - cx) % 7) * 9; } return v; };
+  const f = estimateMotion(blob(90), blob(106), w, h, 600);
+  assert.ok(Math.abs(f.vx[12 * 25 + 11] - 16) < 3, String(f.vx[12 * 25 + 11]));
 });

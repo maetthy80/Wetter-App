@@ -1,12 +1,14 @@
 // Regenradar auf der Karte mit Zeitregler.
 import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
 import { buildLookup, outline } from './projection.js';
-import { SCALE, paint, valueAt } from './radar-data.js';
+import { lookupFor } from './radar-abroad.js';
+import { SCALE, paint, toMmPerHour, valueAt } from './radar-data.js';
 import { Tween, estimateMotion, smoothInTime } from './radar-motion.js';
 import { age, time } from './time.js';
 import { nowSec, placeKey } from './store.js';
 
-const STEP_MS = 420; // Dauer eines 5-Minuten-Schritts in der Animation
+const STEP_MS = 420; // Dauer von 5 Minuten in der Animation
+const CREDIT = { dwd: 'Radar: <a href="https://www.dwd.de" target="_blank" rel="noopener">DWD</a>', abroad: 'Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>' };
 const HOLD_MS = 1000; // Pause am Ende, bevor es von vorn beginnt
 const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -22,10 +24,10 @@ export class RadarView {
           <div class="radar-here"><span>Am Ort</span><strong id="radar-here">–</strong></div>
         </div>
         <input type="range" id="radar-slider" class="map-slider" min="0" max="36" step="1" value="12" aria-label="Zeitpunkt des Radarbildes" disabled>
-        <div class="radar-ticks" aria-hidden="true"><span>−1 Std.</span><span class="tick-now">jetzt</span><span>+1 Std.</span><span>+2 Std.</span></div>
+        <div class="radar-ticks" id="radar-ticks" aria-hidden="true"></div>
         <div class="legend" aria-label="Farbskala Regen in Millimeter pro Stunde">${
           SCALE.map((s) => `<span><i style="background:rgb(${s.rgb.join(' ')})"></i>${s.label}</span>`).join('')}<span class="unit">mm/Std.</span></div>
-        <p class="stand">Beim Abspielen berechnet die App Zwischenbilder. Angehalten siehst du das echte 5-Minuten-Bild.</p>
+        <p class="stand" id="radar-stand"></p>
       </div>`;
     this.$ = (id) => root.querySelector(`#${id}`);
     this.root = root;
@@ -41,15 +43,28 @@ export class RadarView {
 
   initMap() {
     if (this.map) return;
-    this.map = createMap(this.root.querySelector('.map'), 'Radar: <a href="https://www.dwd.de" target="_blank" rel="noopener">DWD</a>',
+    this.map = createMap(this.root.querySelector('.map'), null,
       (failed) => { this.tilesFailed = failed; this.message(); });
     this.canvas = document.createElement('canvas');
   }
 
-  /** entry: Eintrag des Radardienstes, place: aktueller Ort, tz: Zeitzone des Ortes */
-  update(place, entry, tz) {
+  /** Beschriftung je Quelle: DWD mit Vorhersage oder RainViewer mit den letzten 2 Stunden */
+  setSource(abroad) {
+    if (this.abroad === abroad) return;
+    this.map.attributionControl.removeAttribution(CREDIT[abroad ? 'dwd' : 'abroad']).addAttribution(CREDIT[abroad ? 'abroad' : 'dwd']);
+    this.abroad = abroad;
+    const now = '<span class="tick-now">jetzt</span>';
+    this.$('radar-ticks').innerHTML = abroad ? `<span>−2 Std.</span><span>−1 Std.</span>${now}` : `<span>−1 Std.</span>${now}<span>+1 Std.</span><span>+2 Std.</span>`;
+    this.$('radar-stand').textContent = abroad
+      ? 'Im Ausland nur Messungen, keine Vorhersage. Mengen aus dem Radarbild geschätzt, feiner Niesel kann fehlen. Graue Flächen: kein Radar.'
+      : 'Beim Abspielen berechnet die App Zwischenbilder. Angehalten siehst du das echte 5-Minuten-Bild.';
+  }
+
+  /** entry: Eintrag des Radardienstes, place: aktueller Ort, tz: Zeitzone des Ortes, abroad: außerhalb der DWD-Radare */
+  update(place, entry, tz, abroad) {
     if (typeof L === 'undefined') { this.$('radar-msg').innerHTML = NO_MAP; return; }
     this.initMap();
+    this.setSource(abroad);
     this.tz = tz;
     this.entry = entry;
     if (!this.place || placeKey(this.place) !== placeKey(place)) {
@@ -69,7 +84,8 @@ export class RadarView {
     this.data = data;
     this.layer?.remove();
     this.border?.remove();
-    this.layer = this.border = null;
+    this.gaps?.remove();
+    this.layer = this.border = this.gaps = null;
     this.slider.disabled = this.$('radar-play').disabled = !data;
     if (!data) {
       this.stop();
@@ -78,9 +94,10 @@ export class RadarView {
       this.$('radar-here').textContent = '–';
       return;
     }
-    const k = this.lookup = buildLookup(data.bbox);
-    this.gridW = data.bbox[3] - data.bbox[1] + 1;
-    this.gridH = data.bbox[2] - data.bbox[0] + 1;
+    const { crop } = data;
+    const k = this.lookup = crop ? lookupFor(crop, data.covered) : buildLookup(data.bbox);
+    this.gridW = crop ? crop.n : data.bbox[3] - data.bbox[1] + 1;
+    this.gridH = crop ? crop.n : data.bbox[2] - data.bbox[0] + 1;
     this.tween = new Tween(k, this.gridW, this.gridH);
     this.computeMotion();
     Object.assign(this.canvas, { width: k.width, height: k.height });
@@ -88,13 +105,36 @@ export class RadarView {
     this.image = this.ctx.createImageData(k.width, k.height);
     this.pixels = new Uint32Array(this.image.data.buffer);
     const b = [[k.bounds.south, k.bounds.west], [k.bounds.north, k.bounds.east]];
+    if (crop) this.gaps = L.svgOverlay(this.gapsImage(k), b, { className: 'radar-gaps' }).addTo(this.map);
     this.layer = L.svgOverlay(this.canvas, b, { className: 'radar-layer' }).addTo(this.map); // nimmt jedes Element, auch canvas
-    this.border = L.polygon(outline(data.bbox), { fill: false, weight: 1.5, dashArray: '4 5', className: 'radar-border', interactive: false }).addTo(this.map);
+    this.border = L.polygon(crop ? [b[0], [b[0][0], b[1][1]], b[1], [b[1][0], b[0][1]]] : outline(data.bbox), { fill: false, weight: 1.5, dashArray: '4 5', className: 'radar-border', interactive: false }).addTo(this.map);
     this.slider.max = data.frames.length - 1;
     const baseIndex = data.frames.findIndex((f) => f.t === data.base);
     let i = this.selected === null ? -1 : data.frames.findIndex((f) => f.t === this.selected);
     if (i < 0) i = Math.max(0, baseIndex);
     this.show(i);
+  }
+
+  /** Graue Flächen, wo kein Radar misst: Dort wäre "kein Regen" falsch */
+  gapsImage({ width, height, index }) {
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    const ctx = canvas.getContext('2d');
+    const image = ctx.createImageData(width, height);
+    const px = new Uint32Array(image.data.buffer);
+    for (let i = 0; i < px.length; i++) if (index[i] < 0) px[i] = 0x90808080;
+    ctx.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  /** Text zum Ort: Regenmenge, trocken oder kein Radar */
+  hereText(values) {
+    const { crop, covered, bbox } = this.data;
+    if (crop) {
+      if (!covered[crop.here]) return 'kein Radar';
+      return values[crop.here] ? `ca. ${nf.format(toMmPerHour(values[crop.here]))} mm/Std.` : 'kein Regen';
+    }
+    const v = valueAt(bbox, values, this.place.lat, this.place.lon);
+    return v === null ? 'keine Daten' : v === 0 ? 'trocken' : `${nf.format(v)} mm/Std.`;
   }
 
   show(i) {
@@ -115,8 +155,7 @@ export class RadarView {
     this.$('radar-time').textContent = `${time(f.t, this.tz)} Uhr`;
     this.$('radar-kind').textContent = label;
     this.$('radar-kind').classList.toggle('fc', f.forecast);
-    const v = valueAt(this.data.bbox, f.values, this.place.lat, this.place.lon);
-    this.$('radar-here').textContent = v === null ? 'keine Daten' : v === 0 ? 'trocken' : `${nf.format(v)} mm/Std.`;
+    this.$('radar-here').textContent = this.hereText(f.values);
     this.slider.value = i;
     this.slider.setAttribute('aria-valuetext', `${time(f.t, this.tz)} Uhr, ${label}`);
   }
@@ -125,12 +164,12 @@ export class RadarView {
     const e = this.entry;
     const now = nowSec();
     let html = '';
-    if (e?.error?.kind === 'uncovered') html = '<p class="notice">Für diesen Ort gibt es kein Radar. Es deckt nur Deutschland und den nahen Rand ab.</p>';
+    if (e?.error?.kind === 'uncovered') html = '<p class="notice">Für diesen Ort gibt es kein Radar in der Nähe. Es ist unbekannt, ob es regnet.</p>';
     else if (e?.error) {
       html = `<p class="notice bad"><strong>Radar nicht verfügbar.</strong> ${e.error.message}. ${
         e.data ? `Du siehst den letzten Stand (${age(e.data.base, now)}).` : 'Es ist unbekannt, ob es regnet.'} ${RETRY}</p>`;
     } else if (!e?.data) html = '<p class="notice">Radar wird geladen …</p>';
-    else if (now - e.data.base > 1200) html = `<p class="notice bad">Radarbild ist alt: letzte Messung ${age(e.data.base, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;
+    else if (now - e.data.base > (this.abroad ? 1800 : 1200)) html = `<p class="notice bad">Radarbild ist alt: letzte Messung ${age(e.data.base, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('radar-msg').innerHTML = html; this.lastMessage = html; }
   }
@@ -148,7 +187,7 @@ export class RadarView {
       const worker = this.worker = new Worker(new URL('./motion-worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => { motion[data.i] = data.field; if (++ready >= steps) worker.terminate(); };
       worker.onerror = () => worker.terminate(); // dann rechnet motionAt() bei Bedarf selbst
-      worker.postMessage({ frames: this.data.frames.map((f) => f.values), w: this.gridW, h: this.gridH, first: Math.max(0, this.data.frames.findIndex((f) => f.t === this.data.base) - 2) });
+      worker.postMessage({ frames: this.data.frames.map((f) => f.values), w: this.gridW, h: this.gridH, step: this.data.step, first: Math.max(0, this.data.frames.findIndex((f) => f.t === this.data.base) - 2) });
     } catch { /* alter Browser: motionAt() rechnet selbst */ }
   }
 
@@ -157,7 +196,7 @@ export class RadarView {
     const { frames } = this.data;
     const { motion, smooth } = this;
     if (!smooth.has(i)) {
-      motion[i] ??= estimateMotion(frames[i].values, frames[i + 1].values, this.gridW, this.gridH);
+      motion[i] ??= estimateMotion(frames[i].values, frames[i + 1].values, this.gridW, this.gridH, this.data.step);
       const field = smoothInTime(motion, i);
       // Erst merken, wenn auch die Nachbarn fertig sind
       for (let k = Math.max(0, i - 2); k <= Math.min(frames.length - 2, i + 2); k++) if (!motion[k]) return field;
@@ -194,7 +233,7 @@ export class RadarView {
         if (hold < HOLD_MS) return;
         hold = 0;
         this.pos = 0;
-      } else this.pos = Math.min(end, this.pos + dt / STEP_MS);
+      } else this.pos = Math.min(end, this.pos + (dt / STEP_MS) * (300 / (this.data.step ?? 300)));
       if (calm.matches) { // reduzierte Bewegung: nur echte Bilder zeigen
         const { pos } = this;
         if (Math.floor(pos) !== this.index) { this.show(Math.floor(pos)); this.pos = pos; }

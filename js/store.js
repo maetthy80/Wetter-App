@@ -44,8 +44,9 @@ export async function getJson(url) {
  * Eintrag: { data, at, error, tried, loading }. Bei Fehlern bleiben data und at der letzten guten Abfrage erhalten.
  */
 export class Service {
-  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false }) {
-    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest });
+  /** saves(place) = false: Antwort nicht auf dem Gerät speichern, weil sie allein nicht reicht */
+  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false, saves = () => true }) {
+    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest, saves });
     this.entries = new Map();
   }
 
@@ -54,7 +55,7 @@ export class Service {
     if (this.entries.has(key)) return;
     const entry = { data: null, at: null, error: null, tried: 0, loading: false };
     this.entries.set(key, entry);
-    const saved = read(this.cacheKey(key));
+    const saved = this.saves(place) && read(this.cacheKey(key));
     if (saved && saved.key === key) {
       try {
         const data = await this.parse(saved.json, place);
@@ -85,7 +86,7 @@ export class Service {
       const json = await getJson(await this.url(place, now));
       const data = await this.parse(json, place);
       Object.assign(entry, { data, at: nowSec(), error: null });
-      write(this.cacheKey(key), { key, at: entry.at, json });
+      if (this.saves(place)) write(this.cacheKey(key), { key, at: entry.at, json });
     } catch (e) {
       entry.error = { message: e.message, kind: e.kind ?? 'error' };
       if (e.kind === 'uncovered') { entry.data = null; entry.at = null; }
