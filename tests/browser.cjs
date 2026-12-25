@@ -281,6 +281,10 @@ const tests = {
     await p.sees('.tide-warn', 'Wind und Sturm sind nicht enthalten'); await p.sees('#view-tide', 'Pegel Cuxhaven');
     await p.click('.day-head a'); await p.sees('#view-tide', 'Morgen, Samstag, 26. Dezember'); assert.equal(await p.locator('.tide-now-dot, .tide-state').count(), 0, 'kein aktueller Stand an anderen Tagen');
     await p.locator('.tide-days a').last().click(); await p.sees('#view-tide', '7. Januar'); assert.equal(await p.locator('.day-head a').count(), 1, 'nach 14 Tagen ist Schluss');
+    // Ganze Zeile antippbar, der Tag öffnet sich oben auf der Seite, auch wenn er schon gewählt ist
+    const box = await p.locator('.tide-days tbody tr').nth(3).locator('td').nth(1).boundingBox(); assert.ok(box.height >= 44);
+    for (let n = 0; n < 2; n++) { await p.evaluate(() => scrollTo(0, 9999)); await p.locator('.tide-days tbody tr').nth(3).locator('td').nth(1).click(); await p.sees('.day-head', '28. Dezember'); assert.equal(await p.evaluate(() => scrollY), 0); }
+    await p.click('.tide-hours'); await p.sees('#view-day .day-head', '28. Dezember'); await p.click('.back'); await p.sees('#view-tide .day-head', '28. Dezember');
     await p.click('.back'); await p.waitForSelector('#view-home:not([hidden])');
     for (const bad of ['2026-13-99', '2020-01-01', '2027-06-01']) { await p.evaluate((x) => { location.hash = `#/gezeiten/${x}`; }, bad); await p.sees('#view-tide', 'Heute, Freitag'); }
     await p.evaluate(() => { location.hash = '#/tag/2026-12-26'; }); await p.sees('.day-sum', 'Hochwasser 02:'); await p.locator('.day-sum a').last().click(); await p.sees('#view-tide', '26. Dezember');

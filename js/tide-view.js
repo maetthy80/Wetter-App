@@ -65,11 +65,11 @@ export function tideHtml({ station, model, events, tz, key, days, now }) {
   const times = (list) => list.map((e) => `<span>${clock(e.t, tz)}</span>`).join('') || '–';
   const table = days.map((k) => {
     const d = onDay(events, k, tz);
-    return `<tr${k === key ? ' class="on" aria-current="date"' : ''}><th scope="row"><a href="#/gezeiten/${k}" data-act="day" aria-label="${dayDateLong(k)}">${dayName(k, days[0])}<small>${dayDate(k)}</small></a></th>
-      <td>${times(d.filter((e) => e.high))}</td><td>${times(d.filter((e) => !e.high))}</td></tr>`;
+    return `<tr data-act="day" data-href="#/gezeiten/${k}"${k === key ? ' class="on" aria-current="date"' : ''}><th scope="row"><a href="#/gezeiten/${k}" data-act="day" aria-label="${dayDateLong(k)}">${dayName(k, days[0])}<small>${dayDate(k)}</small></a></th>
+      <td>${times(d.filter((e) => e.high))}</td><td>${times(d.filter((e) => !e.high))}</td><td class="chev" aria-hidden="true">›</td></tr>`;
   }).join('');
-  return `<section aria-label="Gezeiten"><div class="card tide">${state}${curve(levels, own, start, end, tz, isToday ? now : null)}<ul class="tide-list">${own.map(row).join('')}</ul></div>
+  return `<section aria-label="Gezeiten"><div class="card tide">${state}${curve(levels, own, start, end, tz, isToday ? now : null)}<ul class="tide-list">${own.map(row).join('')}</ul><a class="tide-hours" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a></div>
     <p class="notice tide-warn"><strong>Wind und Sturm sind nicht enthalten.</strong> Sie verändern Höhe und Uhrzeit, bei Sturmflut um Meter. Für ${['DE', 'NL', 'DK'].includes(station.c) ? 'Wattwanderungen und Boote' : 'Boote und Touren am Ufer'} gilt ${OFFICIAL[station.c] ? `die ${OFFICIAL[station.c]}` : 'die amtliche Gezeitentafel vor Ort'}.</p>
-    <table class="card tide-days"><thead><tr><th scope="col">Tag</th><th scope="col">Hochwasser</th><th scope="col">Niedrigwasser</th></tr></thead><tbody>${table}</tbody></table>
+    <table class="card tide-days"><thead><tr><th scope="col">Tag</th><th scope="col">Hochwasser</th><th scope="col" colspan="2">Niedrigwasser</th></tr></thead><tbody>${table}</tbody></table>
     <p class="stand">${where(station)}. Auf dem Gerät berechnet, in Buchten und Flüssen weichen die Zeiten ab. Höhe über dem niedrigsten Stand, den Mond und Sonne allein bewirken (LAT).</p></section>`;
 }

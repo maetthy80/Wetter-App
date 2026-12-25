@@ -731,7 +731,7 @@ document.addEventListener('click', (ev) => {
   const { act } = el.dataset;
   if (act === 'back') goBack();
   if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry') ({ alerts, dwd, ...models }[el.dataset.what] ?? forecast).load(active(), true);
-  if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
+  if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href') ?? el.dataset.href, true); scrollTo(0, 0); } // Tageswechsel ohne neuen Verlaufseintrag. Der gewählte Tag steht oben
   if (act === 'hour') {
     const t = Number(el.dataset.t);
     if (!openHours.delete(t)) openHours.add(t);
