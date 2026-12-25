@@ -9,7 +9,9 @@ import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.j
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
-import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
+import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
+import { TIDE_DATA, pickTide, tideMatters, tideModel, tilesFor } from './tides.js';
+import { tideHtml, tideRow, tideText } from './tide-view.js';
 import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
@@ -39,7 +41,7 @@ function savePlaces() {
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.map(placeKey));
   for (const k of storedKeys()) {
-    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy|tide):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -100,6 +102,69 @@ async function showStation(p) {
   if (found && found !== before) onChange(p);
 }
 
+// ---------- Gezeiten ----------
+// Kein Dienst: Die Pegeldaten liegen bei der App, gerechnet wird auf dem Gerät. Einmal je Ort gesucht und gemerkt.
+const tides = new Map(); // Ort → { v, station } oder { error, tried } oder { loading }
+let tidePredictor = null;
+/** Meldet true, wenn sich für die Anzeige etwas geändert hat */
+async function loadTides(p, force = false) {
+  const key = placeKey(p);
+  const known = tides.get(key);
+  if (known?.loading || (known?.error && !force && nowSec() - known.tried < 120) || (known?.v && (tidePredictor || !known.station?.h))) return false;
+  const saved = known?.v ? known : read(`tide:${key}`);
+  let t = saved?.v === TIDE_DATA ? saved : null;
+  tides.set(key, { ...t, loading: true });
+  try {
+    if (!t) {
+      const rows = (await Promise.all(tilesFor(p).map((f) => getJson(`./data/tides/${f}.json`)))).flat();
+      t = { v: TIDE_DATA, station: pickTide(rows, p) };
+      write(`tide:${key}`, t);
+    }
+    // Der Rechenteil (17 KB gepackt) kommt nur an der Küste dazu
+    if (t.station?.h) tidePredictor ??= await import('../vendor/neaps/tide-predictor.js');
+    tides.set(key, t);
+  } catch (e) { tides.set(key, { ...t, v: null, error: e.message, tried: nowSec() }); }
+  return true;
+}
+
+/** Pegel und Ereignisse der nächsten 15 Tage, an einem Stück gerechnet und je Tag gemerkt. events = null: noch nicht rechenbar */
+let tideCache = null;
+function tideOf(p, now) {
+  const { station } = tides.get(placeKey(p)) ?? {};
+  if (!station?.h) return null;
+  const tz = tzOf(p);
+  if (!tidePredictor) return { station, tz, events: null };
+  const today = dayKey(now, tz);
+  const id = `${placeKey(p)} ${tz} ${today}`;
+  if (tideCache?.id !== id) {
+    const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i));
+    const model = tideModel(tidePredictor, station);
+    tideCache = { id, station, tz, days, model, events: model.events(startOfDay(today, tz) - 12 * 3600, startOfDay(addDays(today, DAYS_SHOWN), tz) + 36 * 3600) };
+  }
+  return tideCache;
+}
+
+function renderTide(p, day) {
+  const now = nowSec();
+  const tz = tzOf(p);
+  const today = dayKey(now, tz);
+  const last = addDays(today, DAYS_SHOWN - 1);
+  const key = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i)).includes(day) ? day : today; // auch bei ungültigem Datum: heute
+  const nav = (to, dir, label) => (to < today || to > last ? '<span class="round" aria-hidden="true"></span>' : `<a class="round" href="#/gezeiten/${to}" data-act="day" aria-label="${label}: ${dayDateLong(to)}">${dir}</a>`);
+  const rel = dayName(key, today, true);
+  const entry = tides.get(placeKey(p));
+  let body;
+  if (entry?.error) body = `<div class="notice bad" role="alert"><strong>Gezeiten konnten nicht geladen werden.</strong> ${esc(entry.error)}.<br>${retryBtn('tide')}</div>`;
+  else if (!entry || entry.loading) body = '<p class="notice">Gezeiten werden geladen …</p>';
+  else if (!entry.station) body = '<p class="notice">In der Nähe dieses Ortes gibt es keinen Pegel mit Gezeiten.</p>';
+  else if (entry.station.flat) body = '<p class="notice">Hier gibt es kaum Gezeiten. Der Wasserstand hängt vor allem vom Wind ab.</p>';
+  else {
+    body = optional(() => tideHtml({ ...tideOf(p, now), key, now })) || '<p class="notice bad">Die Gezeiten lassen sich gerade nicht berechnen.</p>';
+    body = `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}<h2>Gezeiten <small>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(key)}</small></h2>${nav(addDays(key, 1), '›', 'Nächster Tag')}</div>${body}`;
+  }
+  setHtml($('view-tide'), body + tzNote(p, now));
+}
+
 function refresh(force = false) {
   const p = active();
   if (!p) return;
@@ -111,6 +176,7 @@ function refresh(force = false) {
     });
   }
   alerts.load(p, force);
+  loadTides(p).then((changed) => { if (changed) onChange(p); });
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(windArea(p), force);
@@ -198,6 +264,8 @@ function route() {
   if (day) return { view: 'day', day: day[1] };
   const sky = /^#\/sonne(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
   if (sky) return { view: 'sky', day: sky[1] };
+  const tide = /^#\/gezeiten(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
+  if (tide) return { view: 'tide', day: tide[1] };
   if (h === '#/radar') return { view: 'radar' };
   if (h === '#/wind') return { view: 'wind' };
   return { view: 'home' };
@@ -247,9 +315,9 @@ function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el
 function render() {
   const r = route();
   const p = active();
-  for (const v of ['home', 'day', 'radar', 'wind', 'sky', 'places']) $(`view-${v}`).hidden = v !== r.view;
+  for (const v of ['home', 'day', 'radar', 'wind', 'sky', 'tide', 'places']) $(`view-${v}`).hidden = v !== r.view;
   for (const a of document.querySelectorAll('[data-nav]')) {
-    const on = a.dataset.nav === (r.view === 'day' ? 'home' : r.view);
+    const on = a.dataset.nav === (r.view === 'day' || r.view === 'tide' ? 'home' : r.view);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   $('nav').hidden = !p;
@@ -259,6 +327,7 @@ function render() {
   if (r.view === 'home' && !busy) renderHome(p);
   if (r.view === 'day' && !busy) renderDay(p, r.day);
   if (r.view === 'sky') renderSky(p, r.day);
+  if (r.view === 'tide') renderTide(p, r.day);
   if (r.view === 'places') renderPlaces();
   if (r.view === 'radar') {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
@@ -275,7 +344,7 @@ function renderTop(r, p) {
   if (r.view === 'places') html = '<h1>Orte</h1>';
   else {
     const title = `<h1><a href="#/orte" class="place"><span class="name">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}</span><span aria-hidden="true" class="chev">▾</span></a></h1>`;
-    html = (r.view === 'day' || (r.view === 'sky' && r.day) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
+    html = (r.view === 'day' || r.view === 'tide' || (r.view === 'sky' && r.day) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
     if (r.view !== 'home') html += alertBadge(p);
   }
   setHtml($('top'), html);
@@ -347,6 +416,7 @@ const SOURCES = `<footer class="sources">
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
   <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
+  <p>Gezeiten: auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
 </footer>`;
 
@@ -392,7 +462,7 @@ function renderHome(p) {
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
           ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}
-          </dl>${optional(() => sunRow(p, now))}
+          </dl>${optional(() => sunRow(p, now))}${optional(() => { const t = tideOf(p, now); return t && tideMatters(t.station, elevationOf(p)) ? tideRow(t.station, t.events, t.tz, now) : ''; })}
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)} · ${used === 'om' ? 'Open-Meteo' : SOURCES_LIST[used].text}</p></section>`;
     }
     if (days.length) {
@@ -497,7 +567,7 @@ function renderDay(p, key) {
       const past = d.hours.filter((h) => h.t + 3600 <= now);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
-        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => `<a href="#/sonne/${d.key}">${sunText(sunTimes(p, tz, d.key), tz)}</a>`)}</p>`;
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => `<a href="#/sonne/${d.key}">${sunText(sunTimes(p, tz, d.key), tz)}</a>`)}${optional(() => { const t = tideOf(p, now); return t?.events && tideMatters(t.station, elevationOf(p)) ? `<br><a href="#/gezeiten/${d.key}">${tideText(t.events, d.key, t.tz)}</a>` : ''; })}</p>`;
       if (weekTwo) html += partsHtml(d, tz);
       else {
         html += `${optional(() => chartHtml(d.hours, { tz, now, picked: chartHour, range }))}
@@ -660,7 +730,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry') ({ alerts, dwd, ...models }[el.dataset.what] ?? forecast).load(active(), true);
+  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry') ({ alerts, dwd, ...models }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
   if (act === 'hour') {
     const t = Number(el.dataset.t);
@@ -737,7 +807,9 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p)]);
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p),
+    // Bekannter Küstenort: kurz auf den Rechenteil warten, damit die Zeile nicht nachrutscht
+    read(`tide:${placeKey(p)}`)?.station?.h && Promise.race([loadTides(p), new Promise((done) => { setTimeout(done, 300); })])]);
   onRoute();
   followGps();
 })();

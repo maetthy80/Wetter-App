@@ -1,6 +1,7 @@
 // Start: node --test tests/unit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccuracy, rangeAt } from '../js/accuracy.js';
@@ -9,6 +10,8 @@ import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } f
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, heading, neighbours, parseWind, windArea, windGrid, windUrl } from '../js/wind-data.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
+import { pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
+import * as predictor from '../vendor/neaps/tide-predictor.js';
 import { groupPlaces, placeArea } from '../js/places.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
@@ -476,4 +479,40 @@ test('Tageskurve: 23 bis 25 Stunden, Lücken, konstante Werte', () => {
   assert.equal(cloudy.match(/class="c-cloud"/g).length, 25); assert.match(cloudy, /tief 100 % · mittel 0 % · hoch –/); assert.ok(!/NaN|undefined/.test(cloudy));
   assert.ok(!/NaN|undefined|Infinity|null/.test(chartHtml(flat, { tz, now: 0, picked: null })));
   assert.equal(chartHtml(flat.map((h) => ({ ...h, temp: null })), { tz, now: 0, picked: null }), '');
+});
+
+const tideRows = (key) => JSON.parse(readFileSync(new URL(`../data/tides/${key}.json`, import.meta.url)));
+const tideFor = (lat, lon) => pickTide(tilesFor({ lat, lon }).flatMap(tideRows), { lat, lon });
+
+test('Gezeiten: Zeiten und Höhen stimmen mit veröffentlichten Tafeln überein', () => {
+  // Abgelesen am 25.12.2026: norderney.de, meerestemperatur.de (Cuxhaven), seabreeze.com.au (Brisbane Bar)
+  const cases = [
+    [53.7, 7.16, 'Norderney Riffgat', 'Europe/Berlin', '2026-12-25', [['06:09', 0.43], ['12:09', 3.19], ['18:25', 0.56]]],
+    [53.87, 8.72, 'Cuxhaven', 'Europe/Berlin', '2026-12-08', [['00:22', 3.77], ['06:55', 0.61], ['12:41', 3.77], ['19:17', 0.67]]],
+    [53.87, 8.72, 'Cuxhaven', 'Europe/Berlin', '2026-12-12', [['02:42', 3.74], ['09:33', 0.77], ['15:05', 3.46], ['21:40', 0.88]]],
+    [-27.37, 153.17, 'Brisbane', 'Australia/Brisbane', '2026-12-25', [['03:52', 0.24], ['10:29', 2.78], ['17:20', 0.44], ['22:45', 1.88]]],
+  ];
+  const min = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+  for (const [lat, lon, name, tz, key, want] of cases) {
+    const station = tideFor(lat, lon);
+    assert.equal(station.n, name);
+    const start = startOfDay(key, tz);
+    const got = tideModel(predictor, station).events(start - 43200, start + 129600).filter((e) => dayKey(e.t, tz) === key);
+    assert.equal(got.length, want.length, `${name} ${key}`);
+    got.forEach((e, i) => {
+      assert.ok(Math.abs(min(time(e.t, tz)) - min(want[i][0])) <= 13, `${name} ${key}: ${time(e.t, tz)} statt ${want[i][0]}`);
+      assert.ok(Math.abs(e.level - want[i][1]) <= 0.25, `${name} ${key}: ${e.level} statt ${want[i][1]}`);
+      assert.equal(e.high, want[i][1] > 1.5);
+    });
+  }
+});
+
+test('Gezeiten: Pegelwahl an Küste, Ostsee, im Binnenland und an der Datumsgrenze', () => {
+  assert.equal(tideFor(51.31, 9.48), null, 'Kassel');
+  assert.ok(tideFor(54.32, 10.14).flat, 'Kiel: kaum Gezeiten, nicht die Nordsee');
+  assert.equal(tideFor(53.896, 9.139).n, 'Brunsbüttel', 'nicht der Pegel im Nord-Ostsee-Kanal');
+  assert.match(tideFor(-33.87, 151.21).n, /Fort Denison/);
+  assert.deepEqual(tilesFor({ lat: -16.8, lon: 179.9 }).every((k) => /_(35|-36)$/.test(k)), true);
+  const far = { h: 'x', km: 30 };
+  assert.equal(tideMatters(far, 4), true); assert.equal(tideMatters(far, 300), false); assert.equal(tideMatters(far, null), false); assert.equal(tideMatters({ flat: 1, km: 1 }, 2), false);
 });

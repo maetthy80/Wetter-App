@@ -1,0 +1,15 @@
+[
+{"n":"Cobourg Ontario","c":"CA","lat":43.96,"lon":-78.16,"flat":1},
+{"n":"Toronto Ontario","c":"CA","lat":43.64,"lon":-79.38,"flat":1},
+{"n":"Midland Ontario","c":"CA","lat":44.75,"lon":-79.89,"flat":1},
+{"n":"Port Colborne Ontario","c":"CA","lat":42.87,"lon":-79.25,"flat":1},
+{"n":"Brockville Ontario","c":"CA","lat":44.59,"lon":-75.68,"flat":1},
+{"n":"Kingston Ontario","c":"CA","lat":44.22,"lon":-76.52,"flat":1},
+{"n":"Burlington Ontario","c":"CA","lat":43.3,"lon":-79.79,"flat":1},
+{"n":"Tacony-Palmyra Bridge","c":"US","lat":40.012,"lon":-75.043,"z":1381,"h":"M2 887 2005,S2 102 2416,N2 151 1875,K1 98 2912,M4 78 3028,O1 80 2698,M6 49 2720,MK3 25 3577,S4 3 2491,MN4 31 2869,NU2 48 1736,MU2 53 3176,2N2 10 1195,OO1 2 543,LAM2 29 2051,S1 24 2408,M1 13 3255,MM 51 491,SSA 93 577,SA 130 1214,MSF 35 311,MF 15 898,RHO 5 1540,Q1 12 2655,T2 7 2067,2Q1 4 708,P1 29 2935,2SM2 5 1613,M3 9 2844,L2 109 1900,2MK3 26 3219,K2 31 2375,M8 25 172,MS4 19 3449"},
+{"n":"Prescott Ontario","c":"CA","lat":44.71,"lon":-75.52,"flat":1},
+{"n":"Ogdensburg","c":"US","lat":44.71,"lon":-75.49,"flat":1},
+{"n":"Peace Bridge Below","c":"CA","lat":42.91,"lon":-78.91,"flat":1},
+{"n":"Hamilton Stoney Creek","c":"CA","lat":43.25,"lon":-79.75,"flat":1},
+{"n":"Delaware River at Riverton","c":"US","lat":40.015,"lon":-75.018,"z":1318,"h":"M2 932 2016,N2 154 1847,S2 106 2450,K2 32 2421,2N2 14 1918,S1 25 2282,K1 109 2868,P1 33 2784,O1 84 2711,Q1 13 2821,M1 12 1884,M4 81 2980,MM 5 3313,MF 16 3135,SA 60 1282,SSA 33 473,T2 8 2217,L2 99 2168,2Q1 4 2627,MSF 20 359,MSQM 11 825,EP2 12 2995,M3 5 3381,MU2 57 3209,MTM 6 2385,NU2 52 1771,LAMBDA2 34 2143,MN4 29 2837,MS4 21 3422,MKS2 7 671,N4 6 2705,M6 44 2814,M8 22 144,S3 3 864,MA2 22 583,MB2 20 2664,R3 3 2932,SGM 7 1441,3L2 20 682,3N2 12 1247,2SM2 4 1203,2MS6 18 3240,2MK5 13 2965,2MO5 11 876"}
+]

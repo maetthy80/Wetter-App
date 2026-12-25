@@ -21,6 +21,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
    `#/sonne`, auf der Startseite nur eine Zeile mit den Zeiten
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
+9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten`
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
@@ -72,6 +73,11 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Region werden daraus gelesen, damit Favoriten erhalten bleiben.
 - Tagesansicht: Vergangene Stunden sind eingeklappt, damit die Liste trotz Kurve bei „jetzt“ beginnt. Offene Stunden merkt sich
   `openHours`, weil die Ansicht jede Minute neu gezeichnet wird. Beim Wischen in der Kurve nur Linie und Werte tauschen (`pickHour`).
+- Gezeiten (`js/tides.js`, `js/tide-view.js`): auf dem Gerät gerechnet, kein Dienst. Pegelkonstanten in `data/tides/` (3.705 Pegel, eine Datei je 5°-Feld,
+  Quelle TICON-4 u. a. über @neaps/tide-database, erzeugt mit `tools/build-tides.mjs`), Rechenteil `vendor/neaps` (MIT), nur an der Küste geladen. Ein Teil der
+  Pegel steht unter CC BY-NC: nur nicht kommerziell nutzen. Gegen veröffentlichte Zeiten geprüft am 25.12.2026 (Cuxhaven, Norderney, Brisbane): höchstens
+  12 Minuten und 0,2 m daneben. Ohne Windeinfluss, der Hinweis auf BSH bzw. BOM muss immer sichtbar bleiben. Pegel gilt bis 15 km, für Orte unter 30 m Höhe
+  bis 40 km. Ostsee: Hub unter 0,35 m zählt als „kaum Gezeiten“.
 - Vorhersagegenauigkeit (`js/accuracy.js`): Streuung der Höchstwerte aus fünf Modellen, ein Abruf je Ort alle 3 Stunden, bei Ausfall
   „unbekannt“. Formel geeicht am 25.12.2026 (53 Stationen in Deutschland, 28 in Australien, 23 Vorhersagen von September bis Dezember
   2026, ECMWF gegen Messwerte): 81 bzw. 78 % der Fälle lagen innerhalb der Angabe, Ziel 80 %. Sommer in Deutschland ist nicht geprüft.

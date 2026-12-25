@@ -271,6 +271,40 @@ const tests = {
     await p.done();
   },
 
+  async 'Gezeiten: Zeile an der Küste, eigene Seite, Ausfall, Ostsee und Binnenland'(b, url) {
+    const CUX = { id: 'c', name: 'Cuxhaven', region: 'Niedersachsen, Deutschland', lat: 53.87, lon: 8.7, tz: 'Europe/Berlin', elev: 5 };
+    const p = await open(b, url, { place: CUX });
+    await p.sees('.now', 'Niedrigwasser'); const row = p.locator('.now-sky').nth(1);
+    assert.match((await row.innerText()).replace(/\s+/g, ' '), /Niedrigwasser ↓\s?20:\d\d Uhr Hochwasser morgen ↑\s?02:\d\d Uhr/);
+    await row.click(); await p.sees('#view-tide', 'Wasser fällt bis 20:'); assert.equal(await p.getAttribute('[data-nav=home]', 'aria-current'), 'page');
+    assert.equal(await p.locator('.tide-list li').count(), 4); assert.equal(await p.locator('.tide-now-dot').count(), 1); assert.equal(await p.locator('.tide-days tbody tr').count(), 14);
+    await p.sees('.tide-warn', 'Wind und Sturm sind nicht enthalten'); await p.sees('#view-tide', 'Pegel Cuxhaven');
+    await p.click('.day-head a'); await p.sees('#view-tide', 'Morgen, Samstag, 26. Dezember'); assert.equal(await p.locator('.tide-now-dot, .tide-state').count(), 0, 'kein aktueller Stand an anderen Tagen');
+    await p.locator('.tide-days a').last().click(); await p.sees('#view-tide', '7. Januar'); assert.equal(await p.locator('.day-head a').count(), 1, 'nach 14 Tagen ist Schluss');
+    await p.click('.back'); await p.waitForSelector('#view-home:not([hidden])');
+    for (const bad of ['2026-13-99', '2020-01-01', '2027-06-01']) { await p.evaluate((x) => { location.hash = `#/gezeiten/${x}`; }, bad); await p.sees('#view-tide', 'Heute, Freitag'); }
+    await p.evaluate(() => { location.hash = '#/tag/2026-12-26'; }); await p.sees('.day-sum', 'Hochwasser 02:'); await p.locator('.day-sum a').last().click(); await p.sees('#view-tide', '26. Dezember');
+    // Einmal gefunden, braucht der Ort die Pegeldatei nicht mehr
+    await p.route('**/data/tides/**', (r) => r.abort()); await p.goto(`${url}?neu#/gezeiten`); await p.sees('#view-tide', 'Wasser fällt');
+    await p.done();
+    // Ausfall: klare Meldung, danach erneut versuchen
+    const q = await open(b, url, { place: null });
+    await q.route('**/data/tides/**', (r) => r.abort());
+    await q.evaluate((c) => { localStorage.setItem('wetter-app:places', JSON.stringify([c])); localStorage.setItem('wetter-app:active', '"c"'); }, CUX);
+    await q.goto(`${url}?aus#/gezeiten`); await q.sees('#view-tide', 'Gezeiten konnten nicht geladen werden');
+    await q.unroute('**/data/tides/**'); await q.click('[data-what=tide]'); await q.sees('#view-tide', 'Wasser fällt');
+    await q.done();
+    for (const [place, text] of [[KASSEL, 'keinen Pegel'], [{ ...CUX, name: 'Kiel', lat: 54.32, lon: 10.14 }, 'kaum Gezeiten']]) {
+      const o = await open(b, url, { place }); await o.sees('.now', 'Sonnenaufgang'); await o.waitForTimeout(300);
+      assert.equal(await o.locator('.now-sky').count(), 1, `${place.name}: keine Zeile`);
+      await o.evaluate(() => { location.hash = '#/gezeiten'; }); await o.sees('#view-tide', text); await o.done();
+    }
+    const s = await open(b, url, { place: { ...CUX, name: 'Fremantle', lat: -32.05, lon: 115.74, tz: 'Australia/Perth' }, width: 320, hash: '#/gezeiten' });
+    await s.sees('#view-tide', 'BOM'); assert.ok(await s.evaluate(() => document.documentElement.scrollWidth) <= 320);
+    assert.ok(await s.evaluate(() => [...document.querySelectorAll('.tide-list li')].every((li) => { const [, a, c] = [...li.children].map((x) => x.getBoundingClientRect()); const r = document.createRange(); r.selectNodeContents(li.children[1]); return r.getBoundingClientRect().right <= c.left && a.height < 40; })), 'Name und Uhrzeit überlappen nicht');
+    await s.done();
+  },
+
   async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {
     let asked = 0;
     const p = await open(b, url, { hash: '#/wind', mocks: { wind: (u) => { asked++; return { json: H.wind(NOW, u) }; } } });
@@ -370,7 +404,7 @@ const tests = {
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/sonne', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/sonne', '#/gezeiten', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
         assert.ok(wide <= width, `${width}px ${h}: ${wide}`);
