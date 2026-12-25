@@ -65,9 +65,10 @@ const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge:
 
 /** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
 const stations = new Map();
+const elevationOf = (p) => p.elev ?? forecast.get(p)?.data?.elevation ?? null;
 const stationOf = (p) => stations.get(placeKey(p)) ?? read(`station:${placeKey(p)}`);
 async function findStation(p) {
-  const elevation = p.elev ?? forecast.get(p)?.data?.elevation ?? null;
+  const elevation = elevationOf(p);
   const known = stationOf(p);
   if (known && (known.elevation !== null || elevation === null)) return known;
   try {
@@ -80,11 +81,27 @@ async function findStation(p) {
   }
 }
 
+/** Station für die Anzeige nachladen, nach Fehlern höchstens alle 30 Minuten */
+const stationTried = new Map();
+async function showStation(p) {
+  const key = `${placeKey(p)} ${elevationOf(p)}`;
+  if (nowSec() - (stationTried.get(key) ?? 0) < 1800) return;
+  stationTried.set(key, nowSec());
+  const before = stationOf(p);
+  const found = await findStation(p).catch(() => null);
+  if (found && found !== before) onChange(p);
+}
+
 function refresh(force = false) {
   const p = active();
   if (!p) return;
-  if (source === 'dwd') dwd.load(p, force);
-  else forecast.load(p, force).then(() => { if (source === 'auto' && needsBackup(p)) dwd.load(p, force); });
+  if (source === 'dwd') dwd.load(p, force).then(() => showStation(p));
+  else {
+    forecast.load(p, force).then(async () => {
+      if (source === 'auto' && needsBackup(p)) await dwd.load(p, force);
+      if (!forecast.get(p)?.loading) showStation(p); // erst danach ist die Höhe des Ortes bekannt
+    });
+  }
   alerts.load(p, force);
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(p, force);
@@ -126,12 +143,23 @@ document.addEventListener('change', (ev) => {
   document.querySelector('main > section:not([hidden]) .source select')?.focus({ preventScroll: true });
 });
 
+const stationText = (s) => `<b>DWD-Station ${esc(s.name)}${s.height === null ? '' : `, ${Math.round(s.height)} m hoch`}</b>${s.km === null ? '' : `, ${s.km < 1 ? 'unter 1' : Math.round(s.km)} km entfernt`}`;
+
+/** Auswahl der Quelle, darunter immer die Wetterstation zum Ort */
 function sourceHtml(view, p) {
   const { e, used } = shown(p);
-  const s = used === 'dwd' && e?.data ? stationOf(p) ?? e.data.station : null;
-  const higher = s?.height != null && s.elevation != null ? s.height - s.elevation : 0;
-  const info = s ? `DWD-Station ${esc(s.name)}${s.km === null ? '' : `, ${s.km < 1 ? 'unter 1' : Math.round(s.km)} km entfernt`}${s.height === null ? '' : `, ${Math.round(s.height)} m hoch`}${Math.abs(higher) < 200 ? '' : `. Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`}`
-    : source === 'auto' ? 'Open-Meteo, bei Ausfall DWD' : '';
+  const near = stationOf(p);
+  const elevation = elevationOf(p);
+  let info;
+  if (used === 'dwd' && e?.data) {
+    // Nach einem Stationswechsel gehören ältere Daten noch zur alten Station
+    const own = e.data.station;
+    const s = !near ? own : near.name === own.name ? near : { ...own, km: null };
+    const higher = s.height === null || elevation === null ? 0 : s.height - elevation;
+    info = `${stationText(s)}${Math.abs(higher) < 200 ? '' : `<br>Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`}`;
+  } else {
+    info = [near && stationText(near), source !== 'dwd' && `Open-Meteo rechnet für deinen Ort${elevation === null ? '' : ` (${Math.round(elevation)} m)`}, nicht für die Station.`].filter(Boolean).join('<br>');
+  }
   return `<div class="source"><label for="source-${view}">Vorhersage von</label><select id="source-${view}">${
     Object.entries(SOURCE_NAMES).map(([k, name]) => `<option value="${k}"${k === source ? ' selected' : ''}>${name}</option>`).join('')}</select>${info ? `<small>${info}</small>` : ''}</div>`;
 }

@@ -256,13 +256,14 @@ const tests = {
   },
 
   async 'Quelle der Vorhersage: Auswahl, Ersatz bei Ausfall, bleibt gespeichert'(b, url) {
-    const asked = { om: 0, dwd: 0 };
-    const good = { forecast: () => { asked.om++; return { json: H.forecast(NOW) }; }, dwd: (u) => { asked.dwd++; asked.url = u; return { json: H.dwd(u) }; } };
+    const asked = { om: 0, dwd: 0, stations: 0 };
+    const good = { forecast: () => { asked.om++; return { json: H.forecast(NOW) }; }, stations: () => { asked.stations++; return { json: H.stations }; }, dwd: (u) => { asked.dwd++; asked.url = u; return { json: H.dwd(u) }; } };
     const p = await open(b, url, { mocks: { ...good } });
     await p.sees('.now', '4°');
+    await p.sees('.source', 'DWD-Station Kassel-Calden, 277 m hoch, 7 km entfernt'); await p.sees('.source', 'rechnet für deinen Ort (170 m)');
     assert.equal(asked.dwd, 0, 'Automatisch fragt den DWD nur bei Ausfall');
     await p.selectOption('#source-home', 'dwd');
-    await p.sees('.now', '21°'); await p.sees('.now', 'Bedeckt'); await p.sees('.source', 'Kassel-Calden, 7 km entfernt, 277 m hoch');
+    await p.sees('.now', '21°'); await p.sees('.now', 'Bedeckt'); await p.sees('.source', 'Kassel-Calden, 277 m hoch, 7 km entfernt');
     assert.equal(await p.locator('.days li').count(), 7);
     assert.match(asked.url, /lat=51.41&lon=9.38/, 'fragt mit der gewählten Station');
     await p.click('.days a'); await p.sees('#view-day', 'Deutscher Wetterdienst');
@@ -285,6 +286,7 @@ const tests = {
     assert.ok(!(await p.text('.now')).includes('21°'));
     p.m.forecast = good.forecast; await p.selectOption('#source-home', 'auto');
     await p.click('[data-what=forecast]'); await p.sees('.now', 'geladen gerade eben');
+    assert.equal(asked.stations, 1, 'Station nur einmal je Ort suchen');
     p.m.dwd = p.m.stations = () => ({ status: 404, json: { detail: 'No sources match your criteria' } });
     await p.later(3600000); await p.selectOption('#source-home', 'dwd'); await p.sees('#view-home', 'keine Station in der Nähe');
     assert.ok(await p.locator('#source-home').isVisible());

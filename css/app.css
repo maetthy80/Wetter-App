@@ -89,6 +89,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 /* Quelle der Vorhersage */
 .source { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .6rem; margin: .8rem .3rem; }
 .source select { min-height: 2.75rem; padding: 0 .6rem; font: inherit; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+.source small b { color: var(--text); font-weight: 600; }
 .source small { flex-basis: 100%; color: var(--muted); font-size: .85rem; }
 
 /* Sonne und Mond */
