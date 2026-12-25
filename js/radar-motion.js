@@ -1,6 +1,6 @@
 // Flüssige Radaranimation: Zugrichtung des Regens zwischen zwei Bildern schätzen und Zwischenbilder berechnen.
 // Nur für die laufende Animation. Im Stand zeigt die App immer das unveränderte Radarbild.
-import { palette } from './radar-data.js';
+import { levelColor, levelOf } from './radar-data.js';
 
 const BLOCK = 25; // Kantenlänge der Suchblöcke in km
 const REACH = 10; // größte Verschiebung je 5 Minuten in km, entspricht 120 km/h
@@ -104,51 +104,126 @@ export function estimateMotion(a, b, w, h) {
   return field;
 }
 
-/** Zeichnet Zwischenbilder in das Kartenbild. */
+/** Mittelt ein Bewegungsfeld mit seinen Nachbarn in der Zeit, damit der Zug nicht von Bild zu Bild springt. */
+export function smoothInTime(fields, i) {
+  const mid = fields[i];
+  const out = { vx: new Float32Array(mid.vx.length), vy: new Float32Array(mid.vx.length) };
+  let total = 0;
+  for (const [k, g] of [[-2, 1], [-1, 2], [0, 3], [1, 2], [2, 1]]) {
+    const f = fields[i + k];
+    if (!f) continue;
+    total += g;
+    for (let t = 0; t < out.vx.length; t++) { out.vx[t] += f.vx[t] * g; out.vy[t] += f.vy[t] * g; }
+  }
+  for (let t = 0; t < out.vx.length; t++) { out.vx[t] /= total; out.vy[t] /= total; }
+  return out;
+}
+
+const LEVELS = levelColor.length;
+
+/** Zeichnet Zwischenbilder in das Kartenbild. Muss schnell sein: läuft auf dem Handy viele Male pro Sekunde. */
 export class Tween {
   constructor(lookup, w, h) {
     this.w = w; this.h = h;
-    this.tw = Math.ceil(w / TILE);
-    const size = this.tw * Math.ceil(h / TILE);
-    this.shift = [0, 1, 2, 3].map(() => new Float32Array(size));
-    // Nur Bildpunkte mit Daten, mit ihrer genauen Lage im Raster
-    let n = 0;
-    for (let i = 0; i < lookup.index.length; i++) if (lookup.index[i] >= 0) n++;
-    this.pixel = new Uint32Array(n); this.tile = new Uint16Array(n);
-    this.col = new Float32Array(n); this.row = new Float32Array(n);
-    for (let i = 0, k = 0; i < lookup.index.length; i++) {
-      if (lookup.index[i] < 0) continue;
-      this.pixel[k] = i; this.col[k] = lookup.col[i]; this.row[k] = lookup.row[i];
-      const c = lookup.index[i] % w; const r = (lookup.index[i] - c) / w;
-      this.tile[k++] = Math.floor(r / TILE) * this.tw + Math.floor(c / TILE);
+    this.tw = Math.ceil(w / TILE); this.th = Math.ceil(h / TILE);
+    // Bildpunkte nach Kacheln sortiert: Innerhalb einer Kachel ist die Verschiebung gleich, trockene Kacheln entfallen ganz
+    const { index } = lookup;
+    const tileOf = (i) => { const c = index[i] % w; return Math.floor((index[i] - c) / w / TILE) * this.tw + Math.floor(c / TILE); };
+    const start = this.start = new Uint32Array(this.tw * this.th + 1);
+    for (let i = 0; i < index.length; i++) if (index[i] >= 0) start[tileOf(i) + 1]++;
+    for (let t = 1; t < start.length; t++) start[t] += start[t - 1];
+    const next = start.slice();
+    const n = start[start.length - 1];
+    this.pixel = new Uint32Array(n);
+    this.col = new Int32Array(n); this.row = new Int32Array(n); // in 1/256 km, plus halbe Zelle zum Runden
+    for (let i = 0; i < index.length; i++) {
+      if (index[i] < 0) continue;
+      const k = next[tileOf(i)]++;
+      this.pixel[k] = i;
+      this.col[k] = Math.round(lookup.col[i] * 256) + 128;
+      this.row[k] = Math.round(lookup.row[i] * 256) + 128;
     }
+    this.mixed = new Uint32Array(LEVELS ** 4); // Mischfarben des aktuellen Zwischenbilds
+    this.stamp = new Uint32Array(LEVELS ** 4);
+    this.round = 0;
+    this.prepared = new WeakMap();
   }
 
-  /** f = 0 entspricht Bild a, f = 1 Bild b */
-  draw(target, a, b, field, f) {
-    const { w, h, pixel, tile, col, row } = this;
-    const [ax, ay, bx, by] = this.shift;
-    for (let t = 0; t < ax.length; t++) { // + 64.5: runden und dabei negative Werte vermeiden
-      ax[t] = 64.5 - f * field.vx[t]; ay[t] = 64.5 - f * field.vy[t];
-      bx[t] = 64.5 + (1 - f) * field.vx[t]; by[t] = 64.5 + (1 - f) * field.vy[t];
+  /** Farbstufen eines Radarbilds und welche Kacheln überhaupt Regen enthalten, einmal je Bild */
+  prepare(values) {
+    let p = this.prepared.get(values);
+    if (!p) {
+      const { w, tw, th } = this;
+      p = { level: new Uint8Array(values.length), wet: new Uint8Array(tw * th) };
+      for (let i = 0; i < values.length; i++) {
+        const l = p.level[i] = levelOf[values[i]];
+        if (l) { const c = i % w; p.wet[(((i - c) / w) >> 3) * tw + (c >> 3)] = 1; }
+      }
+      this.prepared.set(values, p);
     }
-    const fb = Math.round(f * 256); const fa = 256 - fb;
-    for (let k = 0; k < pixel.length; k++) {
-      const t = tile[k]; const x = col[k]; const y = row[k];
-      const cax = ((x + ax[t]) | 0) - 64; const cay = ((y + ay[t]) | 0) - 64;
-      const cbx = ((x + bx[t]) | 0) - 64; const cby = ((y + by[t]) | 0) - 64;
-      const inA = cax >= 0 && cax < w && cay >= 0 && cay < h;
-      const inB = cbx >= 0 && cbx < w && cby >= 0 && cby < h;
-      let pa = inA ? palette[a[cay * w + cax]] : 0;
-      let pb = inB ? palette[b[cby * w + cbx]] : 0;
-      if (!inA) pa = pb; else if (!inB) pb = pa; // Rand: zieht von außen herein, nur ein Bild kennt den Wert
-      if (pa === pb) { target[pixel[k]] = pa; continue; }
-      const wa = (pa >>> 24) * fa; const wb = (pb >>> 24) * fb; const s = wa + wb;
-      if (!s) { target[pixel[k]] = 0; continue; }
-      target[pixel[k]] = ((s >>> 8) << 24)
-        | ((((pa >>> 16 & 255) * wa + (pb >>> 16 & 255) * wb) / s) << 16)
-        | ((((pa >>> 8 & 255) * wa + (pb >>> 8 & 255) * wb) / s) << 8)
-        | (((pa & 255) * wa + (pb & 255) * wb) / s);
+    return p;
+  }
+
+  /** Enthält das um (dx, dy) verschobene Umfeld der Kachel Regen? */
+  isWet(wet, tx, ty, dx, dy) {
+    const { tw, th } = this;
+    const x0 = Math.max(0, ((tx * TILE * 256 + dx - 256) >> 8) >> 3); const x1 = Math.min(tw - 1, (((tx + 1) * TILE * 256 + dx + 256) >> 8) >> 3);
+    const y0 = Math.max(0, ((ty * TILE * 256 + dy - 256) >> 8) >> 3); const y1 = Math.min(th - 1, (((ty + 1) * TILE * 256 + dy + 256) >> 8) >> 3);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (wet[y * tw + x]) return true;
+    return false;
+  }
+
+  /**
+   * Zeichnet den Zeitpunkt zwischen b (f = 0) und c (f = 1). a und d sind die Bilder davor und danach.
+   * Die vier Bilder werden entlang der Zugrichtung verschoben und mit einer B-Spline gemischt. Anders als
+   * beim Überblenden von zwei Bildern gibt es so keinen Knick alle 5 Minuten, und Flackern wird gedämpft.
+   */
+  draw(target, a, b, c, d, field, f) {
+    const { w, h, tw, th, start, pixel, col, row, mixed, stamp } = this;
+    const [A, B, C, D] = [a, b, c, d].map((v) => this.prepare(v));
+    const [la, lb, lc, ld] = [A.level, B.level, C.level, D.level];
+    const ga = (1 - f) ** 3 / 6; const gd = f ** 3 / 6;
+    const gb = (3 * f ** 3 - 6 * f ** 2 + 4) / 6; const gc = 1 - ga - gb - gd;
+    const round = ++this.round;
+    for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+      const t = ty * tw + tx;
+      const k0 = start[t]; const k1 = start[t + 1];
+      const vx = field.vx[t] * 256; const vy = field.vy[t] * 256;
+      const ax = Math.round(-(1 + f) * vx); const ay = Math.round(-(1 + f) * vy);
+      const bx = Math.round(-f * vx); const by = Math.round(-f * vy);
+      const cx = Math.round((1 - f) * vx); const cy = Math.round((1 - f) * vy);
+      const dx = Math.round((2 - f) * vx); const dy = Math.round((2 - f) * vy);
+      if (!this.isWet(A.wet, tx, ty, ax, ay) && !this.isWet(B.wet, tx, ty, bx, by)
+        && !this.isWet(C.wet, tx, ty, cx, cy) && !this.isWet(D.wet, tx, ty, dx, dy)) {
+        for (let k = k0; k < k1; k++) target[pixel[k]] = 0;
+        continue;
+      }
+      for (let k = k0; k < k1; k++) {
+        const x = col[k]; const y = row[k];
+        let i = (x + bx) >> 8; let j = (y + by) >> 8;
+        let pb = i >= 0 && i < w && j >= 0 && j < h ? lb[j * w + i] : -1;
+        i = (x + cx) >> 8; j = (y + cy) >> 8;
+        let pc = i >= 0 && i < w && j >= 0 && j < h ? lc[j * w + i] : -1;
+        // Rand: Was von außen hereinzieht, kennt nur eines der Bilder
+        if (pb < 0) pb = pc < 0 ? 0 : pc;
+        if (pc < 0) pc = pb;
+        i = (x + ax) >> 8; j = (y + ay) >> 8;
+        const pa = i >= 0 && i < w && j >= 0 && j < h ? la[j * w + i] : pb;
+        i = (x + dx) >> 8; j = (y + dy) >> 8;
+        const pd = i >= 0 && i < w && j >= 0 && j < h ? ld[j * w + i] : pc;
+        const key = ((pa * LEVELS + pb) * LEVELS + pc) * LEVELS + pd;
+        if (stamp[key] !== round) { stamp[key] = round; mixed[key] = mix(pa, pb, pc, pd, ga, gb, gc, gd); }
+        target[pixel[k]] = mixed[key];
+      }
     }
   }
+}
+
+function mix(a, b, c, d, ga, gb, gc, gd) {
+  if (a === b && b === c && c === d) return levelColor[a];
+  const parts = [[levelColor[a], ga], [levelColor[b], gb], [levelColor[c], gc], [levelColor[d], gd]].map(([p, g]) => [p, (p >>> 24) * g]);
+  const alpha = parts.reduce((s, [, g]) => s + g, 0);
+  if (alpha < 1) return 0;
+  const channel = (sh) => Math.round(parts.reduce((s, [p, g]) => s + ((p >>> sh) & 255) * g, 0) / alpha);
+  return ((Math.round(alpha) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0)) >>> 0;
 }

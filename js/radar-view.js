@@ -1,7 +1,7 @@
 // Kartenansicht mit Zeitregler. Leaflet (global L) liegt lokal unter vendor/.
 import { buildLookup, outline } from './projection.js';
 import { SCALE, paint, valueAt } from './radar-data.js';
-import { Tween, estimateMotion } from './radar-motion.js';
+import { Tween, estimateMotion, smoothInTime } from './radar-motion.js';
 import { age, time } from './time.js';
 import { nowSec, placeKey } from './store.js';
 
@@ -148,26 +148,41 @@ export class RadarView {
 
   /** Lässt alle Bewegungsfelder im Hintergrund berechnen. */
   computeMotion() {
-    const motion = this.motion = new Map();
+    const motion = this.motion = [];
     const steps = this.data.frames.length - 1;
+    let ready = 0;
+    this.smooth = new Map();
     this.worker?.terminate();
     this.worker = null;
     if (calm.matches) return;
     try {
       const worker = this.worker = new Worker(new URL('./motion-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = ({ data }) => { motion.set(data.i, data.field); if (motion.size >= steps) worker.terminate(); };
+      worker.onmessage = ({ data }) => { motion[data.i] = data.field; if (++ready >= steps) worker.terminate(); };
       worker.onerror = () => worker.terminate(); // dann rechnet motionAt() bei Bedarf selbst
-      worker.postMessage({ frames: this.data.frames.map((f) => f.values), w: this.gridW, h: this.gridH });
+      worker.postMessage({ frames: this.data.frames.map((f) => f.values), w: this.gridW, h: this.gridH, first: Math.max(0, this.data.frames.findIndex((f) => f.t === this.data.base) - 2) });
     } catch { /* alter Browser: motionAt() rechnet selbst */ }
   }
 
-  /** Bewegungsfeld zwischen Bild i und i + 1, einmal berechnet und gemerkt */
+  /** Zeitlich geglättetes Bewegungsfeld zwischen Bild i und i + 1, einmal berechnet und gemerkt */
   motionAt(i) {
-    if (!this.motion.has(i)) {
-      const { frames } = this.data;
-      this.motion.set(i, estimateMotion(frames[i].values, frames[i + 1].values, this.gridW, this.gridH));
+    const { frames } = this.data;
+    const { motion, smooth } = this;
+    if (!smooth.has(i)) {
+      motion[i] ??= estimateMotion(frames[i].values, frames[i + 1].values, this.gridW, this.gridH);
+      const field = smoothInTime(motion, i);
+      // Erst merken, wenn auch die Nachbarn fertig sind
+      for (let k = Math.max(0, i - 2); k <= Math.min(frames.length - 2, i + 2); k++) if (!motion[k]) return field;
+      smooth.set(i, field);
     }
-    return this.motion.get(i);
+    return smooth.get(i);
+  }
+
+  /** Zwischenbild zeichnen: f zwischen 0 und 1 liegt zwischen Bild i und i + 1 */
+  drawBetween(i, f) {
+    const { frames } = this.data;
+    const at = (k) => frames[Math.max(0, Math.min(frames.length - 1, k))].values;
+    this.tween.draw(this.pixels, at(i - 1), at(i), at(i + 1), at(i + 2), this.motionAt(i), f);
+    this.ctx.putImageData(this.image, 0, 0);
   }
 
   play() {
@@ -184,20 +199,20 @@ export class RadarView {
       last = now;
       const { frames } = this.data;
       const end = frames.length - 1;
+      if (end < 1) return;
       if (this.pos >= end) {
         hold += dt;
-        if (hold >= HOLD_MS) { hold = 0; this.show(0); }
+        if (hold < HOLD_MS) return;
+        hold = 0;
+        this.pos = 0;
+      } else this.pos = Math.min(end, this.pos + dt / STEP_MS);
+      if (calm.matches) { // reduzierte Bewegung: nur echte Bilder zeigen
+        const { pos } = this;
+        if (Math.floor(pos) !== this.index) { this.show(Math.floor(pos)); this.pos = pos; }
         return;
       }
-      this.pos = Math.min(end, this.pos + dt / STEP_MS);
-      const i = Math.floor(this.pos);
-      const f = this.pos - i;
-      if (f === 0 || calm.matches) { // reduzierte Bewegung: nur echte Bilder zeigen
-        if (i !== this.index || f === 0) { const { pos } = this; this.show(i); this.pos = pos; }
-        return;
-      }
-      this.tween.draw(this.pixels, frames[i].values, frames[i + 1].values, this.motionAt(i), f);
-      this.ctx.putImageData(this.image, 0, 0);
+      const i = Math.min(end - 1, Math.floor(this.pos));
+      this.drawBetween(i, this.pos - i);
       const nearest = Math.round(this.pos);
       if (nearest !== this.index) this.label(nearest);
     };

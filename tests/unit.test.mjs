@@ -7,7 +7,7 @@ import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
-import { Tween, estimateMotion } from '../js/radar-motion.js';
+import { Tween, estimateMotion, smoothInTime } from '../js/radar-motion.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
 /** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
@@ -195,7 +195,7 @@ function blob(cx, cy, size = 201) {
   return v;
 }
 
-test('Animation: Bewegung wird erkannt, Fleck wandert, Endbilder bleiben unverändert', () => {
+test('Animation: Bewegung wird erkannt, Fleck wandert gleichmäßig', () => {
   const w = 201;
   const a = blob(80, 100); const b = blob(86, 96); // 6 km nach Osten, 4 km nach Norden
   const field = estimateMotion(a, b, w, w);
@@ -206,13 +206,33 @@ test('Animation: Bewegung wird erkannt, Fleck wandert, Endbilder bleiben unverä
   const tween = new Tween(lookup, w, w);
   const out = new Uint32Array(n);
   const center = () => { let s = 0; let x = 0; let y = 0; out.forEach((p, i) => { const g = p >>> 24; s += g; x += g * (i % w); y += g * Math.floor(i / w); }); return [x / s, y / s]; };
-  tween.draw(out, a, b, field, 0.5);
-  const [x, y] = center();
-  assert.ok(Math.abs(x - 83) < 1 && Math.abs(y - 98) < 1, `Mitte bei ${x}, ${y}`);
-  tween.draw(out, a, b, field, 0);
-  assert.ok(out.every((p, i) => p === palette[a[i]]), 'Anfang = echtes Bild a');
-  tween.draw(out, a, b, field, 1);
-  assert.ok(out.every((p, i) => p === palette[b[i]]), 'Ende = echtes Bild b');
+  // Vier Bilder mit gleichmäßigem Zug: Der Fleck muss gleichmäßig mitwandern
+  const before = blob(74, 104); const after = blob(92, 92);
+  let last = null; const steps = [];
+  for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+    tween.draw(out, before, a, b, after, field, f);
+    const [x, y] = center();
+    assert.ok(Math.abs(x - (80 + 6 * f)) < 1 && Math.abs(y - (100 - 4 * f)) < 1, `f=${f}: Mitte bei ${x}, ${y}`);
+    if (last !== null) steps.push(x - last);
+    last = x;
+  }
+  assert.ok(steps.every((v) => v > 0.7 && v < 2.3), `ungleichmäßig: ${steps}`);
+});
+
+test('Animation: kein Knick beim Übergang zwischen zwei Schritten, Stehendes bleibt unverändert', () => {
+  const w = 201; const n = w * w;
+  const lookup = { index: Int32Array.from({ length: n }, (_, i) => i), col: Float32Array.from({ length: n }, (_, i) => i % w), row: Float32Array.from({ length: n }, (_, i) => Math.floor(i / w)) };
+  const tween = new Tween(lookup, w, w);
+  const f = [70, 76, 82, 88, 94].map((x) => blob(x, 100));
+  const field = estimateMotion(f[1], f[2], w, w);
+  const end = new Uint32Array(n); const start = new Uint32Array(n);
+  tween.draw(end, f[0], f[1], f[2], f[3], field, 1);
+  tween.draw(start, f[1], f[2], f[3], f[4], field, 0);
+  assert.ok(end.every((p, i) => Math.abs((p >>> 24) - (start[i] >>> 24)) <= 1), 'Ende eines Schritts = Anfang des nächsten');
+  tween.draw(end, f[2], f[2], f[2], f[2], estimateMotion(f[2], f[2], w, w), 0.4);
+  assert.ok(end.every((p, i) => p === palette[f[2][i]]));
+  const fields = [1, 3, 5].map((v) => ({ vx: Float32Array.of(v), vy: Float32Array.of(0) }));
+  assert.ok(Math.abs(smoothInTime(fields, 1).vx[0] - 3) < 1e-6);
 });
 
 test('Animation: trocken oder stehend ergibt keine erfundene Bewegung', () => {

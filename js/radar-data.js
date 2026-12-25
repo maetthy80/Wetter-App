@@ -68,6 +68,16 @@ export const palette = new Uint32Array(65536);
   }
 }
 
+/** Farbstufe je Wert (0 = durchsichtig) und die Farbe jeder Stufe: Die Animation mischt nur diese wenigen Farben. */
+export const levelOf = new Uint8Array(65536);
+export const levelColor = new Uint32Array(SCALE.length + 1);
+for (let v = 1; v < 65536; v++) {
+  let l = 0;
+  while (l < SCALE.length && toMmPerHour(v) >= SCALE[l].from) l++;
+  levelOf[v] = l;
+  levelColor[l] = palette[v];
+}
+
 export function paint(target, lookup, values) {
   const { index } = lookup;
   for (let i = 0; i < index.length; i++) target[i] = index[i] < 0 ? 0 : palette[values[index[i]]];
