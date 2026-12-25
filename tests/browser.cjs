@@ -322,9 +322,30 @@ const tests = {
     status = 200; await p.fill('#q', 'Hamburg'); await p.locator('#results button').click();
     await p.sees('#top', '<img src=x'); // Namen werden als Text gezeigt, nie als HTML
     await p.click('[data-nav=places]'); await p.waitForSelector('#saved [aria-current] >> text=<img src=x'); assert.equal(await p.locator('#saved li').count(), 2);
-    await p.locator('#saved [data-act=pick]').first().click(); await p.sees('#top', 'Kassel');
+    await p.click('#saved [data-act=pick][data-id=k]'); await p.sees('#top', 'Kassel');
     await p.click('[data-nav=places]'); p.on('dialog', (d) => d.accept());
-    await p.locator('#saved .del').last().click(); assert.equal(await p.locator('#saved li').count(), 1);
+    await p.click('#saved .del[data-id=g5]'); assert.equal(await p.locator('#saved li').count(), 1);
+    await p.done();
+  },
+
+  async 'Orte nach Land und Region gliedern und vorauswählen'(b, url) {
+    const p = await open(b, url, { hash: '#/orte' });
+    const old = (id, name, region) => ({ id, name, region, lat: 50, lon: 8, tz: 'Europe/Berlin' });
+    await p.evaluate((list) => { localStorage['wetter-app:places'] = JSON.stringify(list); }, [old('gps', 'Hier', ''), old('k', 'Kassel', 'Kreisfreie Stadt Kassel, Hessen, Deutschland'), old('b', 'Bitburg', 'Eifelkreis, Rheinland-Pfalz, Deutschland'),
+      old('p', 'Palma', 'Balearen, Balearische Inseln, Spanien'), old('l', 'Lyon', 'Rhône, Auvergne-Rhône-Alpes, Frankreich'), old('f', 'Fulda', 'Landkreis Fulda, Hessen, Deutschland')]);
+    await p.reload(); await p.waitForSelector('.chips');
+    const names = () => p.locator('#saved li strong').allInnerTexts();
+    assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel', 'Bitburg', 'Lyon', 'Palma']);
+    assert.deepEqual(await p.locator('h3.country').allInnerTexts(), ['Deutschland', 'Frankreich', 'Spanien']);
+    await p.click('.chips [data-name=Deutschland]'); assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel', 'Bitburg']);
+    await p.click('.chips [data-name=Hessen]'); assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel']);
+    await p.reload(); await p.waitForSelector('.chips'); assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel'], 'Vorauswahl bleibt gespeichert');
+    // Neuer Ort in einem anderen Land ist danach sichtbar
+    await p.route('https://geocoding-api.open-meteo.com/**', (r) => r.fulfill({ headers: ALLOW, json: { results: [{ id: 9, name: 'Nizza', latitude: 43.7, longitude: 7.27, timezone: 'Europe/Paris', admin1: 'Provence', country: 'Frankreich' }] } }));
+    await p.fill('#q', 'Nizza'); await p.click('#results button'); await p.click('[data-nav=places]');
+    await p.waitForSelector('.chips'); assert.deepEqual(await names(), ['◎ Hier', 'Lyon', 'Nizza']);
+    p.on('dialog', (d) => d.accept()); await p.click('.del[data-id=l]'); await p.click('.del[data-id=g9]');
+    assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel', 'Bitburg', 'Palma'], 'leere Vorauswahl entfällt');
     await p.done();
   },
 

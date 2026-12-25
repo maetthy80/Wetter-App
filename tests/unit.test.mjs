@@ -7,6 +7,7 @@ import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GRID, heading, parseWind, windGrid, windUrl } from '../js/wind-data.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
+import { groupPlaces, placeArea } from '../js/places.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
@@ -354,4 +355,15 @@ test('DWD-Station: Tal statt Berg', () => {
   assert.equal(pickStation(json, 1780).name, 'Wank');
   assert.equal(pickStation(json, null).name, 'Wank');
   assert.equal(pickStation({ sources: [] }, 701), null);
+});
+
+test('Orte: Land und Region, auch bei früher gespeicherten Orten', () => {
+  const area = (name, region, more) => { const a = placeArea({ name, region, ...more }); return [a.country, a.state, a.detail]; };
+  assert.deepEqual(area('Bitburg', 'Eifelkreis Bitburg-Prüm, Rheinland-Pfalz, Deutschland'), ['Deutschland', 'Rheinland-Pfalz', 'Eifelkreis Bitburg-Prüm']);
+  assert.deepEqual(area('Hamburg', 'Deutschland'), ['Deutschland', 'Hamburg', '']);
+  assert.deepEqual(area('Singapur', ''), ['Singapur', '', '']);
+  assert.deepEqual(area('Hamburg', 'Deutschland', { country: 'Deutschland', state: 'Hamburg' }), ['Deutschland', 'Hamburg', '']);
+  const g = groupPlaces([{ id: 1, name: 'Ötztal', region: 'Tirol, Österreich' }, { id: 2, name: 'Zell', region: 'Salzburg, Österreich' }], { country: 'Spanien', state: 'X' });
+  assert.deepEqual([g.country, g.state, g.groups.map((x) => x.state), g.states.length], [null, null, ['Salzburg', 'Tirol'], 2]);
+  assert.deepEqual(groupPlaces([], undefined).groups, []);
 });

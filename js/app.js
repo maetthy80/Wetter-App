@@ -1,6 +1,7 @@
 import { alertState, alertsUrl, parseAlerts } from './alerts.js';
 import { buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
+import { groupPlaces, placeArea } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
@@ -462,10 +463,30 @@ function renderPlaces() {
   setHtml($('storage-msg'), storageBroken
     ? '<p class="notice bad"><strong>Orte werden nicht gespeichert.</strong> Der Browser blockiert den Speicher. Bitte privaten Modus beenden und in den Browser-Einstellungen Cookies bzw. Websitedaten erlauben.</p>'
     : iosBrowser ? '<p class="notice">Tipp: Lege die App zuerst auf den Home-Bildschirm und speichere deine Orte dort. Orte aus dem Browser werden meist nicht übernommen, und Safari kann sie nach längerer Pause löschen.</p>' : '');
-  setHtml($('saved'), places.length ? `<h2>Gespeicherte Orte</h2><ul class="card list">${places.map((p) => `<li>
-    <button type="button" data-act="pick" data-id="${esc(p.id)}"${p.id === active()?.id ? ' aria-current="true"' : ''}><strong>${p.id === 'gps' ? '◎ ' : ''}${esc(p.name)}</strong><small>${
-      p.id === 'gps' ? `Mein Standort, bestimmt ${age(p.at, nowSec())}` : esc(p.region)}</small></button>
-    <button type="button" class="del" data-act="del" data-id="${esc(p.id)}" aria-label="${esc(p.name)} entfernen">✕</button></li>`).join('')}</ul>` : '');
+  setHtml($('saved'), savedHtml());
+}
+
+/** Vorauswahl der gespeicherten Orte: { country, state } oder leer für alle */
+let placeFilter = read('place-filter', {});
+function setPlaceFilter(f) { placeFilter = f; write('place-filter', f); }
+
+function savedHtml() {
+  if (!places.length) return '';
+  const g = groupPlaces(places, placeFilter);
+  const item = (p, sub) => `<li>
+    <button type="button" data-act="pick" data-id="${esc(p.id)}"${p.id === active()?.id ? ' aria-current="true"' : ''}><strong>${p.id === 'gps' ? '◎ ' : ''}${esc(p.name)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</button>
+    <button type="button" class="del" data-act="del" data-id="${esc(p.id)}" aria-label="${esc(p.name)} entfernen">✕</button></li>`;
+  const chip = (kind, name, on, n) => `<button type="button" data-act="filter" data-kind="${kind}"${name === null ? '' : ` data-name="${esc(name)}"`} aria-pressed="${on}">${name === null ? 'Alle' : esc(name)}${n ? ` <small>${n}</small>` : ''}</button>`;
+  const chips = (kind, label, list, chosen) => (list.length < 2 ? '' :
+    `<div class="chips" role="group" aria-label="${label}">${chip(kind, null, chosen === null)}${list.map((x) => chip(kind, x.name, x.name === chosen, x.n)).join('')}</div>`);
+  let html = `<h2>Gespeicherte Orte</h2>${g.gps ? `<ul class="card list">${item(g.gps, `Mein Standort, bestimmt ${age(g.gps.at, nowSec())}`)}</ul>` : ''}${
+    chips('country', 'Land wählen', g.countries, g.country)}${chips('state', 'Region wählen', g.states, g.state)}`;
+  g.groups.forEach((x, i) => {
+    if (g.countries.length > 1 && x.country !== g.groups[i - 1]?.country) html += `<h3 class="country">${esc(x.country)}</h3>`;
+    if (x.state && x.state !== x.country) html += `<h4 class="state">${esc(x.state)}</h4>`;
+    html += `<ul class="card list">${x.items.map((y) => item(y.place, y.detail)).join('')}</ul>`;
+  });
+  return html;
 }
 
 async function runSearch() {
@@ -476,7 +497,7 @@ async function runSearch() {
     const json = await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 10, language: 'de', format: 'json' })}`);
     if (seq !== search.seq) return; // inzwischen wurde weitergetippt
     search.results = (json.results ?? []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)).map((r) => ({
-      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone, elev: r.elevation,
+      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone, elev: r.elevation, country: r.country ?? '', state: r.admin1 ?? '',
       region: [...new Set([r.admin3, r.admin2, r.admin1, r.country].filter((x) => x && x !== r.name))].slice(-3).join(', '),
     }));
     search.message = search.results.length ? '' : `Kein Ort zu „${q}“ gefunden.`;
@@ -549,10 +570,19 @@ document.addEventListener('click', (ev) => {
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
   if (act === 'gps') useGps();
   if (act === 'add') {
-    selectPlace(search.results[Number(el.dataset.i)]);
+    const place = search.results[Number(el.dataset.i)];
+    selectPlace(place);
+    // Ein neuer Ort darf nicht hinter der Vorauswahl verschwinden
+    if (placeFilter.country) setPlaceFilter({ country: placeArea(place).country });
     Object.assign(search, { text: '', results: null, message: '' });
     $('q').value = '';
     go('#/'); onRoute();
+  }
+  if (act === 'filter') {
+    const { kind, name } = el.dataset;
+    setPlaceFilter(kind === 'country' ? { country: name } : { ...placeFilter, state: name });
+    render();
+    [...document.querySelectorAll(`[data-kind=${kind}]`)].find((x) => x.dataset.name === name)?.focus();
   }
   if (act === 'pick') { activeId = el.dataset.id; savePlaces(); homeScroll = lastScroll = 0; go('#/'); onRoute(); followGps(); }
   if (act === 'del') {

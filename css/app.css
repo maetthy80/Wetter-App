@@ -177,6 +177,12 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 #search label { display: block; margin: .25rem .25rem .35rem; font-weight: 600; }
 #q { width: 100%; min-height: 3rem; padding: 0 .9rem; border: 1px solid var(--muted); border-radius: .75rem; background: var(--card); }
 #results { margin-top: .5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.chips button { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--line); border-radius: 1.4rem; background: var(--card); }
+.chips button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chips small { opacity: .75; }
+.country { margin: 1.2rem .25rem .3rem; font-size: 1.1rem; }
+.state { margin: .7rem .25rem .3rem; font-size: .9rem; font-weight: 600; color: var(--muted); }
 .list li { display: flex; } .list li + li { border-top: 1px solid var(--line); }
 .list button { flex: 1; min-width: 0; min-height: 3.5rem; padding: .5rem 1rem; text-align: left; border: 0; background: none; }
 .list small { display: block; color: var(--muted); }

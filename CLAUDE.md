@@ -60,4 +60,6 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.
+- Orte sind nach Land und Region gegliedert (`js/places.js`). Alte Einträge haben nur den Text `region`; Land und
+  Region werden daraus gelesen, damit Favoriten erhalten bleiben.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).
