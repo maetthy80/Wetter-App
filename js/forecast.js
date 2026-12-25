@@ -12,7 +12,7 @@ export function forecastUrl({ lat, lon }, model = null) {
   const q = new URLSearchParams({
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,apparent_temperature,uv_index,sunshine_duration,cloud_cover',
+    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,apparent_temperature,uv_index,sunshine_duration,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high',
     timezone: 'auto',
     timeformat: 'unixtime', // eindeutige Zeitpunkte, auch bei der Zeitumstellung
     forecast_days: DAYS_SHOWN + 1, // ein Tag Reserve
@@ -49,6 +49,9 @@ export function parseForecast(json) {
       feels: at('apparent_temperature', i),
       uv: at('uv_index', i),
       cloud: at('cloud_cover', i),
+      low: at('cloud_cover_low', i), // bis 3 km Höhe
+      mid: at('cloud_cover_mid', i), // 3 bis 8 km
+      high: at('cloud_cover_high', i), // ab 8 km
       sun: at('sunshine_duration', i + 1) === null ? null : at('sunshine_duration', i + 1) / 60, // Minuten
     });
   }

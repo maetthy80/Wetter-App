@@ -457,6 +457,7 @@ function hourMore(h, range) {
     ['UV-Wert', h.uv === null ? null : `${int(h.uv)} <small>${uvText(h.uv)}</small>`],
     ['Sonne', h.sun === null ? null : `${int(h.sun)} Min.`],
     ['Wolken', h.cloud === null ? null : `${int(h.cloud)} %`],
+    ['Wolken tief / mittel / hoch', (h.low ?? h.mid ?? h.high) === null ? null : `${int(h.low)} / ${int(h.mid)} / ${int(h.high)} %`],
     ['Modelle', !range ? null : Math.round(range.lo) === Math.round(range.hi) ? `${int(range.lo)}°` : `${int(range.lo)}° bis ${int(range.hi)}°`],
   ].filter(([, v]) => v !== null);
   return cells.length ? `<dl>${cells.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : 'Diese Quelle liefert keine weiteren Angaben.';
@@ -709,7 +710,10 @@ function pickHour(ev) {
   const now = nowSec();
   const fresh = document.createElement('template');
   fresh.innerHTML = chartHtml(d.hours, { tz: data.tz, now, picked: chartHour, range: (t) => rangeAt(accuracyData(active(), now), t) });
-  for (const sel of ['.c-read', '.c-cross']) document.querySelector(`.chart ${sel}`).replaceWith(fresh.content.querySelector(sel));
+  for (const sel of ['.c-read', '.c-layers', '.c-cross']) {
+    const next = fresh.content.querySelector(sel);
+    if (next) document.querySelector(`.chart ${sel}`)?.replaceWith(next);
+  }
 }
 document.addEventListener('pointerdown', pickHour);
 document.addEventListener('pointermove', pickHour);

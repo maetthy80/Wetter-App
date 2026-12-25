@@ -63,7 +63,7 @@ export function parseDwd(json, place, tz) {
       t, temp: num(r.temperature), wind: num(r.wind_speed), dir: num(r.wind_direction),
       isDay: sunPosition(t + 1800, place).alt > -0.833,
       code: dwdCode(after), prob: num(after.precipitation_probability), mm: num(after.precipitation), gust: num(after.wind_gust_speed),
-      feels: null, uv: null, cloud: num(r.cloud_cover), sun: num(after.sunshine),
+      feels: null, uv: null, cloud: num(r.cloud_cover), low: null, mid: null, high: null, sun: num(after.sunshine),
     });
   }
   const s = json.sources?.find((x) => x.observation_type === 'forecast');

@@ -20,7 +20,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 6. Sonne und Mond (Wunsch vom 25.12.2026): Auf- und Untergang, Sonnenstand, Mondphase; eigene Seite
    `#/sonne`, auf der Startseite nur eine Zeile mit den Zeiten
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
-8. Tageskurve über der Stundenliste, Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
+8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast

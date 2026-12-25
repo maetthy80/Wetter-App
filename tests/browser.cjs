@@ -238,7 +238,7 @@ const tests = {
     await p.locator('.days a').first().click();
     await p.sees('.is-now', '15:00');
     assert.equal(await p.locator('.hour').count(), 9); assert.match(await p.locator('.hour').first().getAttribute('class'), /is-now/);
-    assert.ok(await p.locator('.is-now').evaluate((e) => e.getBoundingClientRect().bottom < innerHeight), 'jetzt-Zeile ist ohne Wischen sichtbar');
+    assert.ok(await p.locator('.is-now').evaluate((e) => e.getBoundingClientRect().bottom <= document.getElementById('nav').getBoundingClientRect().top), 'jetzt-Zeile ist ohne Wischen sichtbar');
     await p.click('[data-act=past]'); assert.equal(await p.locator('.hour').count(), 24); await p.sees('.hour', '00:00');
     await p.click('[data-act=past]'); assert.equal(await p.locator('.hour').count(), 9);
     await p.locator('.day-head a').last().click(); await p.sees('.day-head', 'Samstag, 26. Dezember');
@@ -431,14 +431,14 @@ const tests = {
     const p = await open(b, url, { hash: '#/tag/2026-12-25' });
     await p.sees('.is-now', '15:00'); await p.locator('.is-now .t').tap();
     const text = (await p.text('.more-row')).replace(/\s+/g, ' ');
-    assert.match(text, /Gefühlt \S+° UV-Wert 1 niedrig Sonne 25 Min\. Wolken 64 % Modelle/);
+    assert.match(text, /Gefühlt \S+° UV-Wert 1 niedrig Sonne 25 Min\. Wolken 64 % Wolken tief \/ mittel \/ hoch \d+ \/ 40 \/ \d+ % Modelle/);
     assert.equal(await p.getAttribute('.is-now button', 'aria-expanded'), 'true');
     p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); j.hourly.cloud_cover = j.hourly.cloud_cover.map(() => 71); return { json: j }; };
     await p.later(25 * 60000); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.sees('.more-row', '71 %');
     await p.locator('.is-now button').focus(); await p.keyboard.press('Enter'); assert.equal(await p.locator('.more-row').count(), 0);
     assert.ok(await p.evaluate(() => document.activeElement.closest('.is-now')), 'Fokus bleibt auf der Stunde');
     // Ältere gespeicherte Antwort ohne die neuen Felder
-    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); for (const k of ['apparent_temperature', 'uv_index', 'sunshine_duration', 'cloud_cover']) delete j.hourly[k]; return { json: j }; };
+    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); for (const k of ['apparent_temperature', 'uv_index', 'sunshine_duration', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high']) delete j.hourly[k]; return { json: j }; };
     p.m.accuracy = () => 'offline'; await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('accuracy:')) localStorage.removeItem(k); });
     await p.later(25 * 60000); await p.reload(); await p.click('.is-now'); await p.sees('.more-row', 'keine weiteren Angaben');
     await p.done();
@@ -455,12 +455,15 @@ const tests = {
     await touch('touchEnd');
     assert.ok(await p.locator('.chart text').evaluateAll((l) => l.every((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('svg').getBoundingClientRect()]; return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })), 'Beschriftung abgeschnitten');
     assert.equal(new Set(seen).size, 6, seen.join(' ')); assert.deepEqual([...seen].sort(), seen);
+    assert.match(await p.text('.c-layers'), /Wolken: tief \d+ % · mittel 40 % · hoch \d+ %/); assert.ok(await p.locator('.c-cloud').count() > 20);
     const hour = seen.at(-1); // die Kurve zeigt dieselben Werte wie die Liste
     const row = await p.locator('.hour', { hasText: hour }).locator('.t').innerText();
     assert.ok((await p.text('.c-read')).includes(row), `${await p.text('.c-read')} / ${row}`);
     p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i === 5 ? null : v)); j.hourly.precipitation.fill(0); return { json: j }; };
     await p.later(25 * 60000); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.sees('.chart', 'Regen: keiner erwartet').catch(async () => assert.match(await p.locator('#day-chart').textContent(), /keiner erwartet/));
     assert.ok(!(await p.locator('.chart').innerHTML()).includes('NaN'));
+    await p.selectOption('#source-day', 'dwd'); await p.sees('#view-day', 'Deutscher Wetterdienst'); // kennt keine Schichten
+    assert.equal(await p.locator('.c-cloud, .c-layers').count(), 0); await p.locator('#day-chart').click({ position: { x: 200, y: 60 } });
     await p.done();
   },
 

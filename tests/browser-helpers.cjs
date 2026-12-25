@@ -58,7 +58,7 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
     hourly: { time, temperature_2m: time.map((_, i) => shift + 2 + 5 * wave(i) - i / 40), precipitation: rain,
       precipitation_probability: rain.map((r, i) => (r > 1 ? 100 : r > 0 ? 65 : (i * 7) % 30)), weather_code: code, is_day: isDay,
       wind_speed_10m: wind, wind_direction_10m: time.map((_, i) => (200 + i * 3) % 360), wind_gusts_10m: wind.map((w) => w * 2.4 + 5),
-      apparent_temperature: time.map((_, i) => shift - 2 + 5 * wave(i) - i / 40), uv_index: time.map((_, i) => (isDay[i] ? 0.6 : 0)), sunshine_duration: time.map((_, i) => (isDay[i] ? 1500 : 0)), cloud_cover: time.map(() => 64) },
+      apparent_temperature: time.map((_, i) => shift - 2 + 5 * wave(i) - i / 40), uv_index: time.map((_, i) => (isDay[i] ? 0.6 : 0)), sunshine_duration: time.map((_, i) => (isDay[i] ? 1500 : 0)), cloud_cover: time.map(() => 64), cloud_cover_low: time.map((_, i) => Math.max(0, Math.round(90 * wave(i + 12)))), cloud_cover_mid: time.map((_, i) => (i % 24 > 10 && i % 24 < 20 ? 40 : 0)), cloud_cover_high: time.map((_, i) => (i * 13) % 101) },
     daily: { sunrise: time.filter((_, i) => i % 24 === 0).map((t) => t + 8.2 * 3600), sunset: time.filter((_, i) => i % 24 === 0).map((t) => t + 16.6 * 3600) },
   };
 };

@@ -472,6 +472,8 @@ test('Tageskurve: 23 bis 25 Stunden, Lücken, konstante Werte', () => {
     assert.equal(hourAtX(d.hours, 0).t, d.hours[0].t); assert.equal(hourAtX(d.hours, 1).t, d.hours[n - 1].t);
   }
   const flat = Array.from({ length: 24 }, (_, i) => ({ t: sec('2026-12-24T23:00:00Z') + i * 3600, temp: i === 4 ? null : 5, mm: null, prob: null, wind: null, gust: null }));
+  const cloudy = chartHtml(flat.map((h, i) => ({ ...h, low: 100, mid: i === 3 ? 50 : 0, high: null })), { tz, now: 0, picked: null });
+  assert.equal(cloudy.match(/class="c-cloud"/g).length, 25); assert.match(cloudy, /tief 100 % · mittel 0 % · hoch –/); assert.ok(!/NaN|undefined/.test(cloudy));
   assert.ok(!/NaN|undefined|Infinity|null/.test(chartHtml(flat, { tz, now: 0, picked: null })));
   assert.equal(chartHtml(flat.map((h) => ({ ...h, temp: null })), { tz, now: 0, picked: null }), '');
 });
