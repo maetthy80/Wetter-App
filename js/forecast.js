@@ -8,7 +8,6 @@ export function forecastUrl({ lat, lon }) {
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
     hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-    daily: 'sunrise,sunset',
     timezone: 'auto',
     timeformat: 'unixtime', // eindeutige Zeitpunkte, auch bei der Zeitumstellung
     forecast_days: DAYS_SHOWN + 1, // ein Tag Reserve
@@ -48,8 +47,7 @@ export function parseForecast(json) {
     t: c.time, temp: num(c.temperature_2m), feels: num(c.apparent_temperature), humidity: num(c.relative_humidity_2m),
     isDay: c.is_day !== 0, code: num(c.weather_code), wind: num(c.wind_speed_10m), dir: num(c.wind_direction_10m), gust: num(c.wind_gusts_10m),
   } : null;
-  const sun = (json.daily?.sunrise ?? []).map((rise, i) => ({ rise: num(rise), set: num(json.daily.sunset?.[i]) }));
-  return { tz: isValidTz(json.timezone) ? json.timezone : DEFAULT_TZ, hours, current, sun };
+  return { tz: isValidTz(json.timezone) ? json.timezone : DEFAULT_TZ, hours, current };
 }
 
 const values = (hours, key) => hours.map((h) => h[key]).filter((v) => v !== null);
@@ -77,8 +75,6 @@ export function buildDays(fc, now) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(h);
   }
-  const sunByDay = new Map();
-  for (const s of fc.sun) if (s.rise) sunByDay.set(dayKey(s.rise, fc.tz), s);
   return [...groups]
     .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || hours.length >= 23))
     .map(([key, hours]) => ({
@@ -87,7 +83,6 @@ export function buildDays(fc, now) {
       min: min(values(hours, 'temp')), max: max(values(hours, 'temp')),
       mm: values(hours, 'mm').length ? values(hours, 'mm').reduce((a, b) => a + b, 0) : null,
       prob: max(values(hours, 'prob')), gust: max(values(hours, 'gust')),
-      sun: sunByDay.get(key) ?? null,
     }));
 }
 

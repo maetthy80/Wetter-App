@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { addDays, age, dateTime, endTime, dayKey, dayName, time, tzShort } from '../js/time.js';
+import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
+import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
@@ -241,4 +242,54 @@ test('Animation: trocken oder stehend ergibt keine erfundene Bewegung', () => {
     const f = estimateMotion(a, b, 201, 201);
     assert.ok(f.vx.every((v) => Math.abs(v) < 0.01) && f.vy.every((v) => Math.abs(v) < 0.01));
   }
+});
+
+// Sollwerte unabhängig mit PyEphem berechnet (Sekunden): Tag, Sonne auf/unter, Mond auf/unter
+const BITBURG = { lat: 49.97, lon: 6.52 };
+const TROMSO = { lat: 69.65, lon: 18.96 };
+const SKY = [
+  [BITBURG, 'Europe/Berlin', '2026-12-20', 1797751744, 1797780832, 1797769252, 1797735892],
+  [BITBURG, 'Europe/Berlin', '2027-04-09', 1807246461, 1807294669, 1807248306, null], // Tag ohne Monduntergang
+  [BITBURG, 'Europe/Berlin', '2027-06-25', 1813893953, 1813952825, 1813876127, 1813917328],
+  [{ lat: 40.71, lon: -74 }, 'America/New_York', '2027-03-29', 1806317087, 1806362246, 1806300958, 1806332584],
+  [TROMSO, 'Europe/Oslo', '2026-12-20', null, null, 1797756320, 1797742018], // Polarnacht
+  [TROMSO, 'Europe/Oslo', '2027-06-25', null, null, 1813875641, 1813912509]]; // Mitternachtssonne
+
+test('Sonne und Mond: Auf- und Untergang auf 30 Sekunden genau', () => {
+  for (const [place, tz, key, ...want] of SKY) {
+    const range = [startOfDay(key, tz), startOfDay(addDays(key, 1), tz)];
+    const sun = sunDay(...range, place);
+    const moon = moonDay(...range, place);
+    [sun.rise, sun.set, moon.rise, moon.set].forEach((t, i) => {
+      if (want[i] === null) assert.equal(t, null, `${key} ${i}`);
+      else assert.ok(Math.abs(t - want[i]) < 30, `${key} ${i}: ${t - want[i]} s daneben`);
+    });
+  }
+  const day = (key) => sunDay(startOfDay(key, 'Europe/Oslo'), startOfDay(addDays(key, 1), 'Europe/Oslo'), TROMSO);
+  assert.equal(day('2026-12-20').always, false);
+  assert.equal(day('2026-12-20').length, 0);
+  assert.equal(day('2027-06-25').always, true);
+});
+
+test('Sonnenstand und Mondphase', () => {
+  const p = sunPosition(1797721200 + 43200, BITBURG);
+  assert.ok(Math.abs(p.alt - 16.27) < 0.05 && Math.abs(p.az - 172.48) < 0.1);
+  assert.ok(Math.abs(moonLight(1797721200 + 43200) - 0.8205) < 0.002);
+  assert.ok(Math.abs(nextPhase(1797721200, 180) - 1798075689) < 180);
+  assert.ok(Math.abs(nextPhase(1797721200, 0) - 1799353459) < 180);
+  const name = (key) => { const s = startOfDay(key, 'Europe/Berlin'); return moonPhase(s + 43200, s, startOfDay(addDays(key, 1), 'Europe/Berlin')); };
+  assert.deepEqual(['2026-12-23', '2026-12-24', '2026-12-25', '2027-01-07', '2027-01-09'].map((k) => name(k).name),
+    ['Zunehmender Mond', 'Vollmond', 'Abnehmender Mond', 'Neumond', 'Zunehmende Sichel']);
+  assert.equal(name('2026-12-23').waxing, true);
+  assert.equal(name('2026-12-25').waxing, false);
+});
+
+test('Tagesbeginn, auch bei Zeitumstellung um Mitternacht', () => {
+  assert.equal(startOfDay('2026-12-25', 'Europe/Berlin'), sec('2026-12-24T23:00:00Z'));
+  assert.equal(startOfDay('2027-03-29', 'Europe/Berlin') - startOfDay('2027-03-28', 'Europe/Berlin'), 23 * 3600);
+  assert.equal(startOfDay('2026-12-25', 'Asia/Kathmandu'), sec('2026-12-24T18:15:00Z'));
+  assert.equal(startOfDay('2026-12-25', 'Pacific/Kiritimati'), sec('2026-12-24T10:00:00Z'));
+  const cairo = startOfDay('2026-04-24', 'Africa/Cairo'); // 0 Uhr fällt dort aus
+  assert.equal(dayKey(cairo, 'Africa/Cairo'), '2026-04-24');
+  assert.equal(dayKey(cairo - 1, 'Africa/Cairo'), '2026-04-23');
 });

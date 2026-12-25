@@ -28,6 +28,14 @@ export function addDays(key, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+/** Beginn des Kalendertags am Ort. Gibt es 0 Uhr wegen einer Zeitumstellung nicht, der erste Moment des Tages. */
+export function startOfDay(key, tz) {
+  let lo = Date.parse(`${key}T00:00:00Z`) / 1000 - 15 * 3600;
+  let hi = lo + 30 * 3600;
+  while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (dayKey(mid, tz) < key) lo = mid; else hi = mid; }
+  return hi;
+}
+
 const keyToDate = (key) => new Date(`${key}T12:00:00Z`);
 
 export function dayName(key, todayKey, long = false) {
@@ -35,6 +43,7 @@ export function dayName(key, todayKey, long = false) {
   if (key === addDays(todayKey, 1)) return 'Morgen';
   return fmt('UTC', { weekday: long ? 'long' : 'short' }).format(keyToDate(key));
 }
+export const weekday = (key) => fmt('UTC', { weekday: 'short' }).format(keyToDate(key));
 export const dayDate = (key) => fmt('UTC', { day: '2-digit', month: '2-digit' }).format(keyToDate(key));
 export const dayDateLong = (key) => fmt('UTC', { weekday: 'long', day: 'numeric', month: 'long' }).format(keyToDate(key));
 

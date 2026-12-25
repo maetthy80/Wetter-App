@@ -3,6 +3,7 @@ import { buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from '.
 import { parseRadar, radarUrl } from './radar-data.js';
 import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
+import { skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
 import { icon, weatherText, windArrow, windFrom } from './weather.js';
 
@@ -210,8 +211,21 @@ function tzNote(p, now) {
 const SOURCES = `<footer class="sources">
   <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
+  <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
 </footer>`;
+
+/** Zusatzinhalte dürfen nie Warnungen oder Vorhersage mitreißen: Bei einem Fehler entfallen nur sie selbst. */
+function optional(fn) { try { return fn(); } catch (e) { console.error(e); return ''; } }
+
+/** Auf- und Untergang direkt beim aktuellen Wetter */
+function sunRow(p, now) {
+  const tz = tzOf(p);
+  const sun = sunTimes(p, tz, dayKey(now, tz));
+  if (sun.always !== null) return `<div class="wide"><dt>Sonne</dt><dd>${sunText(sun, tz)}</dd></div>`;
+  const cell = (label, arrow, t) => (t === null ? '' : `<div><dt>${label}</dt><dd><span class="sun-arrow" aria-hidden="true">${arrow}</span>${time(t + 30, tz)} Uhr</dd></div>`);
+  return cell('Sonnenaufgang', '↑', sun.rise) + cell('Sonnenuntergang', '↓', sun.set);
+}
 
 function renderHome(p) {
   const now = nowSec();
@@ -227,7 +241,8 @@ function renderHome(p) {
         <div class="desc"><strong>${weatherText(c.code)}</strong>${c.feels === null ? '' : `<br>gefühlt ${int(c.feels)}°`}</div>
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
-          ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}</dl>
+          ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}
+          ${optional(() => sunRow(p, now))}</dl>
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)}</p></section>`;
     }
     if (days.length) {
@@ -245,6 +260,7 @@ function renderHome(p) {
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
     html += tzNote(p, now);
   }
+  html += optional(() => skyHtml(p, tzOf(p), dayKey(now, tzOf(p)), now)); // braucht kein Netz
   setHtml($('view-home'), html + SOURCES);
 }
 
@@ -270,8 +286,7 @@ function renderDay(p, key) {
       const rel = dayName(d.key, today, true);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
-        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h${
-          d.sun?.rise && d.sun?.set ? `<br>Sonne ${time(d.sun.rise, tz)} bis ${time(d.sun.set, tz)} Uhr` : ''}</p>
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>
         <table class="hours"><thead>
           <tr><th scope="col" rowspan="2">Uhr</th><th scope="col" rowspan="2"><span class="sr">Wetter</span></th><th scope="col" rowspan="2">Temp.</th>
             <th scope="colgroup" colspan="2" class="grp">Regen</th><th scope="colgroup" colspan="2" class="grp">Wind km/h</th></tr>
@@ -286,7 +301,7 @@ function renderDay(p, key) {
             <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>`;
         }).join('')}</tbody></table>
         <p class="stand">Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur und Wind zu Beginn, Regen, Böen und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>
-        <p class="stand">Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
+        <p class="stand">Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
     }
   }
   setHtml($('view-day'), html);

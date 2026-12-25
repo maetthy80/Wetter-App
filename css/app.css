@@ -86,6 +86,27 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .now dd small { font-weight: 400; color: var(--muted); margin-left: .3rem; }
 .now .stand { grid-column: 1 / -1; margin: .5rem 0 0; }
 
+/* Sonne und Mond */
+.sun-arrow { color: var(--sun); margin-right: .2rem; }
+.sky { padding: .8rem 1rem; }
+.sky h3 { font-size: 1rem; }
+.sky > p, .sky-phase p { font-size: .95rem; }
+.sky .stand { margin: .7rem 0 0; font-size: .8rem; }
+.sky-times { display: flex; justify-content: space-between; gap: 1rem; margin-top: .25rem; font-variant-numeric: tabular-nums; }
+.sky-times div:last-child { text-align: right; }
+.sky-times dt { color: var(--muted); font-size: .85rem; }
+.sky-times dd { font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+.sky-curve { display: block; width: 100%; height: auto; margin: .3rem 0; overflow: visible; }
+.sky-line { stroke: var(--muted); stroke-width: 1; }
+.sky-day, .sky-night { fill: none; stroke-width: 3; stroke-linecap: round; }
+.sky-day { stroke: var(--sun); } .sky-night { stroke: var(--line); }
+.sky-sun { fill: var(--sun); stroke: var(--card); stroke-width: 2; } .sky-sun.down { fill: var(--muted); }
+.sky-moon { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.sky-phase { display: flex; align-items: center; gap: 1rem; margin-top: .6rem; }
+.sky-phase p { min-width: 0; }
+.moon { flex: none; width: 4rem; height: 4rem; }
+.moon-dark { fill: #46525f; } .moon-light { fill: #f3e9c6; stroke: #cdbf8e; stroke-width: .5; }
+
 /* 7 Tage */
 .days li + li { border-top: 1px solid var(--line); }
 .days a { display: grid; grid-template-columns: 4rem 2.4rem 3.5rem 2.3rem 1fr 2.3rem .6rem; align-items: center; gap: .3rem; min-height: 3.9rem; padding: .35rem .8rem; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }

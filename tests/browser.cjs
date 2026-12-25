@@ -28,6 +28,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
   page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ...mocks };
@@ -189,6 +190,20 @@ const tests = {
     await p.goBack(); await p.waitForSelector('#view-home:not([hidden])');
     await p.goto(`${url}?direkt#/tag/2026-12-27`); await p.sees('.day-head', '27. Dezember');
     await p.click('.back'); await p.waitForSelector('#view-home:not([hidden])');
+    await p.done();
+  },
+
+  async 'Sonne und Mond: heute, anderer Tag und ohne Vorhersage'(b, url) {
+    const p = await open(b, url, { mocks: { forecast: () => 'offline' } });
+    await p.sees('.sky', 'Abnehmender Mond'); // braucht keinen Dienst
+    assert.match((await p.locator('.sky-times').first().innerText()).replace(/\s+/g, ' '), /Aufgang 08:2\d ↓ Untergang 16:1\d/); // Kassel am 25.12.
+    assert.equal(await p.locator('.sky .sky-sun').count(), 1);
+    p.m.forecast = () => ({ json: H.forecast(p.t) });
+    await p.click('[data-what=forecast]'); await p.sees('.now', 'Sonnenaufgang');
+    await p.locator('.days a').nth(2).click();
+    await p.sees('#view-day', 'Sonne und Mond');
+    assert.equal(await p.locator('#view-day .sky .sky-sun').count(), 0, 'kein aktueller Stand an anderen Tagen');
+    assert.ok(!(await p.text('#view-day .sky')).includes('Jetzt'));
     await p.done();
   },
 
