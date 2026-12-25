@@ -92,18 +92,39 @@ export function parseWind(json, { cols, rows }) {
 
 export const mixValue = (a, b, f) => (f === 0 ? a : a + (b - a) * f);
 
-/** Für jeden Bildpunkt einer Achse: erster von vier Rasterpunkten und deren Gewichte (Catmull-Rom, trifft die Rasterwerte genau) */
+/** Stelle g zwischen n Rasterpunkten: vier Rasterpunkte und deren Gewichte (Catmull-Rom, trifft die Rasterwerte genau) */
+function weights(g, n) {
+  const c = Math.max(0, Math.min(n - 2, Math.floor(g))); const t = g - c;
+  const w = [(-t + 2 * t * t - t ** 3) / 2, (2 - 5 * t * t + 3 * t ** 3) / 2, (t + 4 * t * t - 3 * t ** 3) / 2, (t ** 3 - t * t) / 2];
+  // Am Rand fehlt ein Nachbar: gerade weiterführen
+  if (c === 0) { w[1] += 2 * w[0]; w[2] -= w[0]; w[0] = 0; }
+  if (c === n - 2) { w[2] += 2 * w[3]; w[1] -= w[3]; w[3] = 0; }
+  return { at: w.map((_, i) => Math.max(0, Math.min(n - 1, c - 1 + i))), w };
+}
 function spline(size, n) {
-  const at = new Int32Array(size * 4); const w = new Float32Array(size * 4);
-  for (let p = 0; p < size; p++) {
-    const g = (p + 0.5) * (n - 1) / size; const c = Math.min(n - 2, Math.floor(g)); const t = g - c;
-    const k = [(-t + 2 * t * t - t ** 3) / 2, (2 - 5 * t * t + 3 * t ** 3) / 2, (t + 4 * t * t - 3 * t ** 3) / 2, (t ** 3 - t * t) / 2];
-    // Am Rand fehlt ein Nachbar: gerade weiterführen
-    if (c === 0) { k[1] += 2 * k[0]; k[2] -= k[0]; k[0] = 0; }
-    if (c === n - 2) { k[2] += 2 * k[3]; k[1] -= k[3]; k[3] = 0; }
-    for (let i = 0; i < 4; i++) { at[p * 4 + i] = Math.max(0, Math.min(n - 1, c - 1 + i)); w[p * 4 + i] = k[i]; }
-  }
-  return { at, w };
+  const all = Array.from({ length: size }, (_, p) => weights((p + 0.5) * (n - 1) / size, n));
+  return { at: Int32Array.from(all.flatMap((e) => e.at)), w: Float32Array.from(all.flatMap((e) => e.w)) };
+}
+
+/** Rasterpunkte [Index, Gewicht] für die Stelle gx, gy: ergibt denselben Wert wie die Farbfläche dort */
+export function blend(gx, gy, { cols, rows }) {
+  const X = weights(gx, cols); const Y = weights(gy, rows);
+  return Y.w.flatMap((wy, r) => X.w.map((wx, c) => [Y.at[r] * cols + X.at[c], wx * wy])).filter(([, w]) => Math.abs(w) > 1e-9);
+}
+
+/** Lage der Stelle gx, gy auf der Erde */
+export const gridPoint = ({ bounds, step }, gx, gy) => ({ lat: Math.atan(Math.sinh(2 * Math.PI * (mercator(bounds.north) - gy * step))) / RAD, lon: bounds.west + gx * step * 360 });
+
+const FINEST = 0.25; // Rasterfelder: dichter wäre vorgetäuschte Genauigkeit
+/** Stellen für die Zahlen, versetzt oder gerade angeordnet, damit der Abstand bei jedem Zoom ähnlich bleibt.
+ *  cell: Bildpunkte je Rasterfeld, gap: Mindestabstand, view: Ausschnitt { x0, y0, x1, y1 } in Rasterfeldern */
+export function labelSpots({ cols, rows }, cell, gap, { x0, y0, x1, y1 }) {
+  let s = FINEST; let odd = false;
+  while (cell * s * (odd ? Math.SQRT2 : 1) < gap) { if (odd) s *= 2; odd = !odd; }
+  const spots = [];
+  const from = (v) => Math.ceil(Math.max(0.75, v) / s); const to = (v, n) => Math.floor(Math.min(n - 1.75, v) / s); // nicht am auslaufenden Rand
+  for (let r = from(y0); r <= to(y1, rows); r++) for (let c = from(x0); c <= to(x1, cols); c++) if (!odd || (r + c) % 2 === 0) spots.push([c * s, r * s]);
+  return spots;
 }
 
 /** Malt die Farbfläche: weich zwischen den Rasterpunkten, linear zwischen den Stunden a und b, zum Rand hin auslaufend */

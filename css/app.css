@@ -342,7 +342,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 #view-wind .leaflet-overlay-pane { mix-blend-mode: multiply; }
 .wind-flow { pointer-events: none; }
 #view-wind .leaflet-tile-pane { filter: url(#wind-map); } /* Die Farbe gehört dem Wind */
-.wind-mark { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #0a1c2c, 0 0 4px #0a1c2ccc, 0 1px 6px #0a1c2c99; }
+.wind-mark { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .9rem; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #0a1c2c, 0 0 4px #0a1c2ccc, 0 1px 6px #0a1c2c99; }
 .wind-legend { flex-wrap: wrap; } .wind-legend i { flex: 0 0 100%; border-radius: .25rem; margin-bottom: .15rem; }
 @media (prefers-color-scheme: dark) {
   #view-wind .leaflet-overlay-pane { mix-blend-mode: screen; }

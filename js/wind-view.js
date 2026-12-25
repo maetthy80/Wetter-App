@@ -3,11 +3,11 @@ import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from '
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dateTime } from './time.js';
 import { windArrow, windFrom } from './weather.js';
-import { HOURS_SHOWN, WIND_SCALE, mixValue, neighbours, windArea, windGrid, windPainter } from './wind-data.js';
+import { HOURS_SHOWN, WIND_SCALE, blend, gridPoint, labelSpots, mixValue, neighbours, windArea, windGrid, windPainter } from './wind-data.js';
 import { WindFlow } from './wind-flow.js';
 
 const PIXELS = 22500; // Bildpunkte der Farbfläche
-const MARK_PX = 92; // Mindestabstand der Zahlen: Farbe und Linien sagen das meiste schon
+const MARK_PX = 58; // Mindestabstand der Zahlen auf dem Bildschirm
 const STEP_MS = 600; // Dauer einer Stunde in der Animation
 const HOLD_MS = 1000;
 const int = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
@@ -58,7 +58,7 @@ export class WindView {
     if (typeof L === 'undefined') { this.$('wind-msg').innerHTML = NO_MAP; return; }
     this.map ??= createMap(this.root.querySelector('.map'), 'Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>',
       (failed) => { this.tilesFailed = failed; this.message(); }, { minZoom: 4, zoomSnap: 0.25 })
-      .on('zoomend', () => this.thin()).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
+      .on('moveend', () => this.putNumbers()).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
     this.flow ??= new WindFlow(this.map);
     Object.assign(this, { tz, entry, hours });
     if (!this.place || placeKey(this.place) !== placeKey(place)) this.setPlace(place);
@@ -92,7 +92,7 @@ export class WindView {
     this.near = neighbours(this.grid, place);
     this.marker?.remove();
     this.marker = pin(this.map, place);
-    if (same && this.frames.length) { this.thin(); this.show(0); }
+    if (same && this.frames.length) { this.putNumbers(); this.show(0); }
   }
 
   /** Das ganze Gebiet zeigen, solange niemand die Karte verschoben hat */
@@ -109,7 +109,7 @@ export class WindView {
 
   /** Farbfläche und Zahlen einmal je Ort anlegen, danach nur noch ändern */
   build() {
-    const { bounds: b, points, cols, rows } = this.grid;
+    const { bounds: b, cols, rows } = this.grid;
     const width = Math.round(Math.sqrt(PIXELS * (cols - 1) / (rows - 1)));
     const height = Math.round(PIXELS / width);
     const canvas = Object.assign(document.createElement('canvas'), { width, height });
@@ -119,26 +119,27 @@ export class WindView {
     this.paint = windPainter(width, height, this.grid);
     const box = [[b.south, b.west], [b.north, b.east]];
     this.group = L.layerGroup([L.svgOverlay(canvas, box, { className: 'wind-layer' })]).addTo(this.map);
-    this.marks = points.map((p) => {
-      const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 24] });
-      const el = L.marker([p.lat, p.lon], { icon, interactive: false, keyboard: false }).addTo(this.group).getElement();
-      return { p, el, text: el };
-    });
-    this.thin();
+    this.marks = [];
+    this.numbers = L.layerGroup().addTo(this.group);
+    this.putNumbers();
   }
 
-  /** Nur jede zweite, dritte … Zahl zeigen, je nach Zoom. Unter der Ortsmarke steht keine. */
-  thin() {
+  /** Zahlen für den sichtbaren Ausschnitt verteilen, etwas darüber hinaus fürs Verschieben. Unter der Ortsmarke steht keine. */
+  putNumbers() {
     if (!this.group) return;
-    const { step, cols, rows } = this.grid;
-    const every = Math.max(1, Math.ceil(MARK_PX / (step * 256 * 2 ** this.map.getZoom())));
-    const first = every > 1 ? 1 : 0; // nicht am Rand beginnen, dort wären die Zahlen abgeschnitten
-    const here = this.map.latLngToLayerPoint(this.marker.getLatLng());
-    this.marks.forEach((m, k) => {
-      const [r, c] = [Math.floor(k / cols), k % cols];
-      m.shown = r % every === first && c % every === first && r > 0 && c > 0 && r < rows - 1 && c < cols - 1 && this.map.latLngToLayerPoint(m.p).distanceTo(here) > 30;
-      m.el.style.display = m.shown ? '' : 'none';
-    });
+    const { map, grid } = this;
+    const cell = grid.step * 256 * 2 ** map.getZoom();
+    const o = map.latLngToContainerPoint([grid.bounds.north, grid.bounds.west]);
+    const { x: w, y: h } = map.getSize();
+    const here = map.latLngToContainerPoint(this.marker.getLatLng());
+    this.numbers.clearLayers();
+    this.marks = [];
+    for (const [gx, gy] of labelSpots(grid, cell, MARK_PX, { x0: (-0.3 * w - o.x) / cell, y0: (-0.3 * h - o.y) / cell, x1: (1.3 * w - o.x) / cell, y1: (1.3 * h - o.y) / cell })) {
+      if (Math.hypot(o.x + gx * cell - here.x, o.y + gy * cell - here.y) < 30) continue;
+      const { lat, lon } = gridPoint(grid, gx, gy);
+      const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 24] });
+      this.marks.push({ el: L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(this.numbers).getElement(), from: blend(gx, gy, grid) });
+    }
     if (this.frames.length) this.draw(this.pos);
   }
 
@@ -178,11 +179,10 @@ export class WindView {
     this.paint(this.pixels, a[this.layerName], b[this.layerName], f);
     this.ctx.putImageData(this.image, 0, 0);
     this.flow.setField(a, b, f);
-    this.marks.forEach((m, k) => {
-      if (!m.shown) return;
-      const text = int(mixValue(a[this.layerName][k], b[this.layerName][k], f));
-      if (m.text.textContent !== text) m.text.textContent = text;
-    });
+    for (const { el, from } of this.marks) {
+      const text = int(from.reduce((sum, [k, w]) => sum + mixValue(a[this.layerName][k], b[this.layerName][k], f) * w, 0));
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
 
   label(i) {

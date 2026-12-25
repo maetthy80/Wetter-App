@@ -8,7 +8,7 @@ import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccurac
 import { chartHtml, hourAtX } from '../js/day-chart.js';
 import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
-import { GERMANY, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
+import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
 import { Particles, RIM } from '../js/wind-particles.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
 import { pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
@@ -555,4 +555,22 @@ test('Windkarte: Linien folgen Richtung und Stärke des Windes, unabhängig vom 
     assert.ok(Math.min(...parts) >= least, `${speed} km/h: ${parts}`);
   }
   const none = field(NaN, NaN); many.setField(none, none, 0); many.step(0.03, 40); assert.ok(many.x.every(Number.isFinite));
+});
+
+test('Windkarte: Zahlen stehen bei jedem Zoom ähnlich dicht und zeigen den Wert der Farbfläche', () => {
+  const grid = windGrid(GERMANY); const all = { x0: 0, y0: 0, x1: 99, y1: 99 };
+  for (let zoom = 5; zoom <= 9; zoom++) {
+    const cell = grid.step * 256 * 2 ** zoom; const spots = labelSpots(grid, cell, 58, all);
+    const near = Math.min(...spots.slice(1).map(([x, y]) => Math.hypot(x - spots[0][0], y - spots[0][1]) * cell));
+    assert.ok(near >= 58 && near < 58 * Math.SQRT2 + 12, `Zoom ${zoom}: ${near}`);
+  }
+  assert.ok(labelSpots(grid, 6000, 58, { x0: 4, y0: 6, x1: 5, y1: 6.5 }).length <= 15, 'nicht feiner als ein Viertel des Rasters');
+  const p = gridPoint(grid, 3, 7); assert.ok(Math.abs(p.lat - grid.points[80].lat) < 1e-9 && Math.abs(p.lon - grid.points[80].lon) < 1e-9);
+  assert.deepEqual(blend(3, 7, grid), [[80, 1]]);
+  const v = Float32Array.from({ length: 165 }, () => 10 + Math.random() * 60);
+  const [w, h] = [200, 280]; const px = new Uint32Array(w * h); windPainter(w, h, grid)(px, v, v, 0);
+  for (const [x, y] of [[90, 130], [61, 200], [140, 77]]) {
+    const at = blend((x + 0.5) * 10 / w, (y + 0.5) * 14 / h, grid).reduce((s, [k, g]) => s + v[k] * g, 0);
+    assert.ok([-1, 0, 1].some((d) => windColor(at + d / 2) === px[y * w + x]));
+  }
 });
