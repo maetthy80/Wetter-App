@@ -31,9 +31,10 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ...mocks };
-  const answer = (name) => (route) => { const a = page.m[name](); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
+  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), ...mocks };
+  const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
+  await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
   await page.route('https://api.brightsky.dev/radar**', answer('radar'));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: TILE, contentType: 'image/png', headers: ALLOW }));
@@ -207,10 +208,55 @@ const tests = {
     await p.done();
   },
 
+  async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {
+    let asked = 0;
+    const p = await open(b, url, { hash: '#/wind', mocks: { wind: (u) => { asked++; return { json: H.wind(NOW, u) }; } } });
+    await p.sees('#wind-time', 'Heute 15:00');
+    await p.waitForTimeout(400);
+    const res = await p.evaluate(([lat0, lon0]) => {
+      const world = 256 * 2 ** 7;
+      const lonLat = (x, y) => { const n = Math.PI - (2 * Math.PI * y) / world; return [(x / world) * 360 - 180, (Math.atan(Math.sinh(n)) * 180) / Math.PI]; };
+      const pin = document.querySelector('#view-wind .pin').getBoundingClientRect();
+      const ox = ((lon0 + 180) / 360) * world - pin.x - pin.width / 2;
+      const oy = (0.5 - Math.asinh(Math.tan((lat0 * Math.PI) / 180)) / (2 * Math.PI)) * world - pin.y - pin.height / 2;
+      const marks = [...document.querySelectorAll('.wind-mark')].map((m) => {
+        const r = m.getBoundingClientRect();
+        return { lat: lonLat(r.x + r.width / 2 + ox, r.y + r.height / 2 + oy)[1], v: Number(m.innerText), turn: m.firstChild.style.transform };
+      });
+      const c = document.querySelector('canvas.wind-layer');
+      const d = c.getContext('2d').getImageData(75, 0, 1, 150).data;
+      return { marks, top: [...d.slice(0, 3)], bottom: [...d.slice(-4, -1)] };
+    }, [KASSEL.lat, KASSEL.lon]);
+    assert.equal(res.marks.length, 48);
+    for (const m of res.marks) {
+      assert.ok(Math.abs(m.v - (30 + (m.lat - 51) * 10)) <= 0.8, `Wert ${m.v} bei Breite ${m.lat}`);
+      assert.equal(m.turn, 'rotate(90deg)'); // Westwind weht nach Osten
+    }
+    assert.deepEqual(res.top, [240, 222, 80]); // Norden: ab 40 km/h
+    assert.deepEqual(res.bottom, [142, 210, 190]); // Süden: 21 km/h, also ab 20
+    await p.fill('#wind-slider', '24'); await p.sees('#wind-time', 'Morgen 15:00'); await p.sees('#wind-kind', '+24 Std.');
+    const calmValue = Number(await p.locator('.wind-mark b').first().innerText());
+    await p.click('[data-layer=gust]'); assert.equal(Number(await p.locator('.wind-mark b').first().innerText()), calmValue + 31);
+    // "Am Ort" stimmt mit der Stundenliste überein
+    const hour = H.forecast(p.t).hourly; const at = hour.time.indexOf(Math.floor(NOW / 3600000) * 3600 + 24 * 3600);
+    await p.sees('#wind-here', `${Math.round(hour.wind_speed_10m[at])} km/h`); await p.sees('#wind-more', `Böen ${Math.round(hour.wind_gusts_10m[at + 1])}`);
+    await p.fill('#wind-slider', '48'); await p.sees('#wind-kind', '+48 Std.');
+    await p.click('#wind-play'); await p.waitForTimeout(1500); await p.click('#wind-play');
+    assert.ok(Number(await p.inputValue('#wind-slider')) < 48);
+    await p.click('[data-nav=home]'); await p.click('[data-nav=wind]'); await p.waitForTimeout(200);
+    assert.equal(asked, 1, 'höchstens eine Abfrage pro Stunde');
+    p.m.wind = () => ({ status: 429, json: { error: true } });
+    await p.later(5 * 3600000); await p.reload();
+    await p.sees('#wind-msg', 'Abfragelimit'); await p.sees('#wind-msg', 'vor 5 Std.'); await p.sees('#wind-time', 'Heute 20:00');
+    await p.later(60 * 3600000); await p.reload();
+    await p.sees('#wind-msg', 'keine brauchbaren älteren Daten'); await p.sees('#wind-here', '–');
+    await p.done();
+  },
+
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/radar', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/radar', '#/wind', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${h}`);
       }

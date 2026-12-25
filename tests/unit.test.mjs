@@ -5,6 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
+import { GRID, heading, parseWind, windGrid, windUrl } from '../js/wind-data.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
@@ -292,4 +293,24 @@ test('Tagesbeginn, auch bei Zeitumstellung um Mitternacht', () => {
   const cairo = startOfDay('2026-04-24', 'Africa/Cairo'); // 0 Uhr fällt dort aus
   assert.equal(dayKey(cairo, 'Africa/Cairo'), '2026-04-24');
   assert.equal(dayKey(cairo - 1, 'Africa/Cairo'), '2026-04-23');
+});
+
+test('Windkarte: Raster, Adresse und Böen der kommenden Stunde', () => {
+  const g = windGrid(BITBURG);
+  const mid = g.points[(GRID * GRID - 1) / 2];
+  assert.ok(Math.abs(mid.lat - BITBURG.lat) < 1e-9 && Math.abs(mid.lon - BITBURG.lon) < 1e-9);
+  const km = (a, b) => 6371 * 2 * Math.asin(Math.hypot(Math.sin((a.lat - b.lat) * Math.PI / 360), Math.sin((a.lon - b.lon) * Math.PI / 360) * Math.cos(a.lat * Math.PI / 180)));
+  assert.ok(Math.abs(km(g.points[24], g.points[25]) - 45) < 1 && Math.abs(km(g.points[24], g.points[31]) - 45) < 1);
+  assert.ok(g.points[0].lat > mid.lat && g.points[0].lon < mid.lon, 'beginnt im Nordwesten');
+  const lons = new URL(windUrl({ lat: -17, lon: 179.5 })).searchParams.get('longitude').split(',').map(Number);
+  assert.ok(lons.length === GRID * GRID && lons.every((l) => l >= -180 && l <= 180), 'Datumsgrenze');
+
+  const point = { hourly: { time: [0, 3600, 7200], wind_speed_10m: [10, 20, null], wind_direction_10m: [350, 10, null], wind_gusts_10m: [1, 2, 3] } };
+  const list = Array.from({ length: GRID * GRID }, () => point);
+  const { frames } = parseWind(list);
+  assert.deepEqual(frames.map((f) => [f.speed[0], f.gust[0]]), [[10, 2], [20, 3]]);
+  const between = heading(frames[0], frames[1], 0, 0.5); // von 350 nach 10 Grad geht es über Nord, nicht über Süd
+  assert.ok(Math.abs(Math.abs(between) - 180) < 10, String(between));
+  assert.throws(() => parseWind(list.slice(1)));
+  assert.throws(() => parseWind(point));
 });

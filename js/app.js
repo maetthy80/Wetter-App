@@ -6,6 +6,8 @@ import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } fro
 import { skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
 import { icon, weatherText, windArrow, windFrom } from './weather.js';
+import { parseWind, windUrl } from './wind-data.js';
+import { WindView } from './wind-view.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -57,13 +59,15 @@ const onChange = (place) => {
 const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
+const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange, keepOnlyLatest: true });
 
 function refresh(force = false) {
   const p = active();
   if (!p) return;
   forecast.load(p, force);
   alerts.load(p, force);
-  if (route().view === 'radar') radar.load(p, force); // Radar nur laden, wenn es zu sehen ist
+  if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
+  if (route().view === 'wind') wind.load(p, force);
 }
 
 const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? DEFAULT_TZ;
@@ -75,6 +79,7 @@ function route() {
   if (h === '#/orte' || !active()) return { view: 'places' };
   if (day) return { view: 'day', day: day[1] };
   if (h === '#/radar') return { view: 'radar' };
+  if (h === '#/wind') return { view: 'wind' };
   return { view: 'home' };
 }
 let depth = 0; // Schritte innerhalb der App, sonst würde "Zurück" die App verlassen
@@ -99,6 +104,7 @@ function onRoute() {
   const r = route();
   const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
   if (r.view !== 'radar') radarView?.stop();
+  if (r.view !== 'wind') windView?.stop();
   scrollToNow = r.view === 'day' && changed;
   lastRoute = r;
   routing = true;
@@ -116,6 +122,7 @@ addEventListener('scroll', () => { if (lastRoute?.view === 'home') lastScroll = 
 
 // ---------- Darstellung ----------
 let radarView = null;
+let windView = null;
 const openAlerts = new Set();
 
 function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el.lastHtml = html; return true; } return false; }
@@ -123,13 +130,13 @@ function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el
 function render() {
   const r = route();
   const p = active();
-  for (const v of ['home', 'day', 'radar', 'places']) $(`view-${v}`).hidden = v !== r.view;
+  for (const v of ['home', 'day', 'radar', 'wind', 'places']) $(`view-${v}`).hidden = v !== r.view;
   for (const a of document.querySelectorAll('[data-nav]')) {
     const on = a.dataset.nav === (r.view === 'day' ? 'home' : r.view);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   $('nav').hidden = !p;
-  document.body.classList.toggle('is-radar', r.view === 'radar');
+  document.body.classList.toggle('is-map', r.view === 'radar' || r.view === 'wind');
   renderTop(r, p);
   if (r.view === 'home') renderHome(p);
   if (r.view === 'day') renderDay(p, r.day);
@@ -137,6 +144,10 @@ function render() {
   if (r.view === 'radar') {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
     radarView.update(p, radar.get(p), tzOf(p));
+  }
+  if (r.view === 'wind') {
+    windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(active(), true) });
+    windView.update(p, wind.get(p), tzOf(p), forecast.get(p)?.data?.hours);
   }
 }
 
@@ -151,7 +162,7 @@ function renderTop(r, p) {
   setHtml($('top'), html);
 }
 
-/** Kurzhinweis auf Warnungen in Tages- und Radaransicht */
+/** Kurzhinweis auf Warnungen in Tages- und Kartenansicht */
 function alertBadge(p) {
   const s = alertState(alerts.get(p), nowSec());
   if (s.kind === 'none' || s.kind === 'uncovered' || (s.kind === 'checking' && !s.list.length)) return '';
@@ -459,7 +470,7 @@ document.addEventListener('toggle', (ev) => {
 // ---------- Start und Aktualisierung ----------
 // Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
 setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) radarView?.stop(); else { loadPlaces(); render(); refresh(); followGps(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { radarView?.stop(); windView?.stop(); } else { loadPlaces(); render(); refresh(); followGps(); } });
 addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active)$/.test(ev.key)) { loadPlaces(); onRoute(); } });
 addEventListener('online', () => refresh(true));
 addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });

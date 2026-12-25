@@ -16,6 +16,16 @@ exports.serve = () => new Promise((ok) => {
   }).listen(0, '127.0.0.1', () => ok({ url: `http://localhost:${server.address().port}/Wetter-App/`, close: () => server.close() }));
 });
 
+/** Nachgestellte Windkarte: Je weiter nördlich, desto stärker; Wind aus West, jede Stunde 1 km/h mehr. */
+exports.wind = (nowMs, url) => {
+  const q = new URL(url).searchParams;
+  const start = Math.floor(nowMs / 3600000) * 3600;
+  const time = Array.from({ length: Number(q.get('forecast_hours')) }, (_, i) => start + i * 3600);
+  const lon = q.get('longitude').split(',');
+  return q.get('latitude').split(',').map((lat, k) => ({ latitude: Number(lat), longitude: Number(lon[k]), hourly: { time,
+    wind_speed_10m: time.map((_, i) => 30 + (lat - 51) * 10 + i), wind_direction_10m: time.map(() => 270), wind_gusts_10m: time.map((_, i) => 60 + (lat - 51) * 10 + i) } }));
+};
+
 /** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 8 Tage ab örtlicher Mitternacht. */
 exports.forecast = (nowMs, tz = 'Europe/Berlin') => {
   const key = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));

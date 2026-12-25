@@ -1,6 +1,6 @@
 # Wetter
 
-Werbefreie Wetter-App fürs Handy: Stundenvorhersage, Regenradar und amtliche DWD-Warnungen.
+Werbefreie Wetter-App fürs Handy: Stundenvorhersage, Regenradar, Windkarte, Sonne und Mond sowie amtliche DWD-Warnungen.
 Ohne Server, ohne Konto, ohne Tracking. Orte werden nur auf dem Gerät gespeichert.
 
 ## GitHub Pages einschalten

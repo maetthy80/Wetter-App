@@ -17,6 +17,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
    Verhaltenshinweis
 5. Ortssuche, Standort per GPS, mehrere gespeicherte Orte (nur lokal auf dem Gerät)
 6. Sonne und Mond (Wunsch vom 25.12.2026): Auf- und Untergang, Sonnenstand, Mondphase
+7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
@@ -51,4 +52,6 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Abspielen (vier Bilder per B-Spline, sonst pulsiert es alle 5 Minuten). `Tween.draw` ist zeitkritisch:
   Änderungen mit gedrosselter CPU messen. Angehalten muss immer das echte 5-Minuten-Bild zu sehen sein.
 - Sonne und Mond rechnet `js/astro.js` auf dem Gerät (Meeus), geprüft gegen PyEphem.
+- Windkarte: Raster 7 × 7 in einer Open-Meteo-Abfrage. Jeder Punkt zählt als eigener Abruf (Tageslimit),
+  deshalb höchstens stündlich laden und das Raster nicht vergrößern.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).

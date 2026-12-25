@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#eaf1f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d151d" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Werbefreie Wetter-App mit Stundenvorhersage, Regenradar und DWD-Warnungen">
+  <meta name="description" content="Werbefreie Wetter-App mit Stundenvorhersage, Regenradar, Windkarte und DWD-Warnungen">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.brightsky.dev; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,12 +27,14 @@
     <section id="view-home" hidden></section>
     <section id="view-day" hidden></section>
     <section id="view-radar" hidden></section>
+    <section id="view-wind" hidden></section>
     <section id="view-places" hidden></section>
     <noscript><p class="notice bad">Diese App braucht JavaScript.</p></noscript>
   </main>
   <nav id="nav" aria-label="Hauptmenü">
     <a href="#/" data-nav="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.500 4.500 0 0 1-.4-9A6 6 0 0 1 18 9.500 4.300 4.300 0 0 1 17.500 18z"/></svg>Wetter</a>
     <a href="#/radar" data-nav="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.500"/><path d="M12 12l6-6"/></svg>Radar</a>
+    <a href="#/wind" data-nav="wind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11.500a2.750 2.750 0 1 0-2.700-3.300M3 13h15.500a2.750 2.750 0 1 1-2.700 3.300M3 17h7.500a2 2 0 1 1-1.900 2.600"/></svg>Wind</a>
     <a href="#/orte" data-nav="places"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.200-7-11.500a7 7 0 0 1 14 0C19 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg>Orte</a>
   </nav>
   <div id="live" class="sr" role="status"></div>
