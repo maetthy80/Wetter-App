@@ -340,6 +340,8 @@ test('DWD-Symbole: unsicherer Regen zeigt die Bewölkung', () => {
   assert.equal(code('rain', 1.2, 40), 61, 'nennenswerter Regen immer zeigen');
   assert.equal(code('rain', 12, 90), 65);
   assert.equal(code('rain', 0.3, null), 61, 'gemessener Regen hat kein Risiko');
+  assert.equal(code('rain', null, null), 61, 'Ausland ohne Regenmenge');
+  assert.equal(dayCode(Array.from({ length: 24 }, (_, i) => ({ isDay: true, mm: null, code: i < 4 ? 61 : 3 }))), 61);
   assert.equal(code('snow', 2, 90), 73);
   assert.equal(code('sleet', 2, 90), 68);
   assert.equal(code('thunderstorm', 0, 10), 95);

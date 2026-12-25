@@ -39,6 +39,8 @@ export function dwdCode({ condition, precipitation, precipitation_probability: p
     if (condition === 'snow') return mm < 1 ? 71 : mm < 5 ? 73 : 75;
     return mm < 2.5 ? 61 : mm < 10 ? 63 : 65;
   }
+  // Im Ausland fehlt oft die Menge: Dann zählt die Wetterart, sonst sähe Regen trocken aus
+  if (num(precipitation) === null && ['rain', 'sleet', 'snow'].includes(condition)) return { rain: 61, sleet: 68, snow: 71 }[condition];
   if (condition === 'fog') return 45;
   const c = num(cloud);
   return c === null ? null : c < 20 ? 0 : c < 50 ? 1 : c < 80 ? 2 : 3;

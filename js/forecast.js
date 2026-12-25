@@ -56,8 +56,8 @@ const min = (list) => (list.length ? Math.min(...list) : null);
 
 /** Symbol des Tages: bei Regen das kräftigste Wetter, sonst der häufigste Himmel am Tag. */
 export function dayCode(hours) {
-  const wet = hours.filter((h) => h.code !== null && h.code >= 51 && (h.mm ?? 0) >= 0.1);
-  if (wet.reduce((s, h) => s + h.mm, 0) >= 0.3) return max(wet.map((h) => h.code));
+  const wet = hours.filter((h) => h.code !== null && h.code >= 51 && (h.mm ?? 0.1) >= 0.1); // Menge unbekannt: Regencode zählt
+  if (wet.reduce((s, h) => s + (h.mm ?? 0.1), 0) >= 0.3 - 1e-9) return max(wet.map((h) => h.code));
   const light = hours.filter((h) => h.isDay && h.code !== null && h.code < 51);
   const pool = light.length ? light : hours.filter((h) => h.code !== null && h.code < 51);
   if (!pool.length) return max(values(hours, 'code'));
