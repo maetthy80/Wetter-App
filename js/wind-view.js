@@ -3,12 +3,12 @@ import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from '
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dateTime } from './time.js';
 import { windFrom } from './weather.js';
-import { GRID, HOURS_SHOWN, STEP_KM, WIND_SCALE, heading, mixValue, paintWind, windGrid } from './wind-data.js';
+import { HOURS_SHOWN, WIND_SCALE, heading, mixValue, neighbours, paintWind, windArea, windGrid } from './wind-data.js';
 
-const SIZE = 150; // Bildpunkte der Farbfläche je Seite
+const PIXELS = 22500; // Bildpunkte der Farbfläche
+const MARK_PX = 44; // Mindestabstand der Pfeile, sonst überlappen die Zahlen
 const STEP_MS = 600; // Dauer einer Stunde in der Animation
 const HOLD_MS = 1000;
-const CENTER = (GRID * GRID - 1) / 2;
 const int = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
 
 export class WindView {
@@ -56,7 +56,8 @@ export class WindView {
   update(place, entry, tz, hours) {
     if (typeof L === 'undefined') { this.$('wind-msg').innerHTML = NO_MAP; return; }
     this.map ??= createMap(this.root.querySelector('.map'), 'Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>',
-      (failed) => { this.tilesFailed = failed; this.message(); }).on('zoomend', () => this.thin());
+      (failed) => { this.tilesFailed = failed; this.message(); }, { minZoom: 4, zoomSnap: 0.25 })
+      .on('zoomend', () => this.thin()).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
     Object.assign(this, { tz, entry, hours });
     if (!this.place || placeKey(this.place) !== placeKey(place)) this.setPlace(place);
     // Vergangene Stunden entfallen: Der Regler beginnt immer bei der laufenden Stunde
@@ -65,44 +66,74 @@ export class WindView {
     if (frames[0] !== this.frames[0] || frames.length !== this.frames.length) this.setFrames(frames);
     else if (frames.length && !this.playing) this.label(this.index);
     this.message();
-    requestAnimationFrame(() => this.map.invalidateSize());
+    requestAnimationFrame(() => { this.map.invalidateSize(); this.fit(); });
   }
 
   setPlace(place) {
     this.stop();
     this.place = place;
     this.selected = null;
-    this.frames = [];
-    this.grid = windGrid(place);
-    this.map.setView([place.lat, place.lon], 7, { animate: false });
+    const area = windArea(place);
+    const same = this.area && placeKey(area) === placeKey(this.area); // anderer Ort in Deutschland: Karte bleibt
+    if (!same) {
+      this.area = area;
+      this.grid = windGrid(area);
+      this.frames = [];
+      this.group?.remove();
+      this.group = null;
+      this.moved = false;
+      this.size = null;
+      this.fit();
+    }
+    this.near = neighbours(this.grid, place);
     this.marker?.remove();
     this.marker = pin(this.map, place);
-    this.group?.remove();
-    this.group = null;
+    if (same && this.frames.length) { this.thin(); this.show(0); }
+  }
+
+  /** Das ganze Gebiet zeigen, solange niemand die Karte verschoben hat */
+  fit() {
+    const size = String(this.map.getSize());
+    if (this.moved || size === this.size) return;
+    this.size = size;
+    const b = this.area.box ?? this.grid.bounds;
+    const box = L.latLngBounds([b.south, b.west], [b.north, b.east]);
+    this.fitting = true;
+    this.map.fitBounds(box, { animate: false, padding: this.area.box ? [4, 4] : [20, 20] });
+    this.fitting = false;
   }
 
   /** Farbfläche und Pfeile einmal je Ort anlegen, danach nur noch ändern */
   build() {
-    const { bounds: b, points } = this.grid;
-    const canvas = Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
+    const { bounds: b, points, cols, rows } = this.grid;
+    const width = Math.round(Math.sqrt(PIXELS * (cols - 1) / (rows - 1)));
+    const height = Math.round(PIXELS / width);
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
     this.ctx = canvas.getContext('2d');
-    this.image = this.ctx.createImageData(SIZE, SIZE);
+    this.image = this.ctx.createImageData(width, height);
     this.pixels = new Uint32Array(this.image.data.buffer);
     const box = [[b.south, b.west], [b.north, b.east]];
     this.group = L.layerGroup([L.svgOverlay(canvas, box, { className: 'wind-layer' }), L.rectangle(box, { fill: false, weight: 1.5, dashArray: '4 5', className: 'radar-border', interactive: false })]).addTo(this.map);
-    this.marks = points.map((p, k) => {
-      if (k === CENTER) return null; // dort steht die Ortsmarke
-      const odd = (Math.floor(k / GRID) + 1) % 2 || (k % GRID + 1) % 2;
-      const icon = L.divIcon({ className: `wind-mark${odd ? ' odd' : ''}`, iconSize: [40, 40], html: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l3.500 9L6 8l-3.500 2z"/></svg><b></b>' });
+    this.marks = points.map((p) => {
+      const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 40], html: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l3.500 9L6 8l-3.500 2z"/></svg><b></b>' });
       const el = L.marker([p.lat, p.lon], { icon, interactive: false, keyboard: false }).addTo(this.group).getElement();
-      return { svg: el.firstChild, text: el.lastChild };
+      return { p, el, svg: el.firstChild, text: el.lastChild };
     });
     this.thin();
   }
 
-  /** Weit herausgezoomt nur jeden zweiten Pfeil zeigen, sonst überlappen die Zahlen */
+  /** Herausgezoomt nur jeden zweiten, dritten … Pfeil zeigen. Unter der Ortsmarke steht keiner. */
   thin() {
-    if (this.grid) this.root.classList.toggle('wind-sparse', this.grid.step * 256 * 2 ** this.map.getZoom() < 44);
+    if (!this.group) return;
+    const { step, cols } = this.grid;
+    const every = Math.max(1, Math.ceil(MARK_PX / (step * 256 * 2 ** this.map.getZoom())));
+    const first = every > 1 ? 1 : 0; // nicht am Rand beginnen, dort wären die Zahlen abgeschnitten
+    const here = this.map.latLngToLayerPoint(this.marker.getLatLng());
+    this.marks.forEach((m, k) => {
+      m.shown = Math.floor(k / cols) % every === first && (k % cols) % every === first && this.map.latLngToLayerPoint(m.p).distanceTo(here) > 26;
+      m.el.style.display = m.shown ? '' : 'none';
+    });
+    if (this.frames.length) this.draw(this.pos);
   }
 
   setFrames(frames) {
@@ -136,10 +167,10 @@ export class WindView {
     const a = this.frames[i];
     const b = this.frames[Math.min(i + 1, this.frames.length - 1)];
     const f = pos - i;
-    paintWind(this.pixels, SIZE, a[this.layerName], b[this.layerName], f);
+    paintWind(this.pixels, this.image.width, this.image.height, this.grid, a[this.layerName], b[this.layerName], f);
     this.ctx.putImageData(this.image, 0, 0);
     this.marks.forEach((m, k) => {
-      if (!m) return;
+      if (!m.shown) return;
       const angle = heading(a, b, k, f);
       m.svg.style.transform = `rotate(${Math.round(angle) || 0}deg)`;
       m.svg.style.visibility = Number.isNaN(angle) ? 'hidden' : '';
@@ -152,9 +183,11 @@ export class WindView {
     const f = this.frames[i];
     this.index = i;
     const own = this.hours?.find((h) => h.t === f.t);
-    const speed = own?.wind ?? f.speed[CENTER];
-    const gust = own?.gust ?? f.gust[CENTER];
-    const from = own?.dir ?? (Number.isNaN(f.u[CENTER]) ? null : (heading(f, f, CENTER, 0) + 540) % 360);
+    const near = (values) => this.near.reduce((sum, [k, w]) => sum + values[k] * w, 0);
+    const speed = own?.wind ?? near(f.speed);
+    const gust = own?.gust ?? near(f.gust);
+    const to = Math.atan2(near(f.u), near(f.v)) * 180 / Math.PI;
+    const from = own?.dir ?? (Number.isNaN(to) ? null : (to + 540) % 360);
     const when = dateTime(f.t, this.tz, nowSec());
     const label = i === 0 ? 'aktuelle Stunde' : `Vorhersage, +${i} Std.`;
     this.$('wind-time').textContent = `${when[0].toUpperCase()}${when.slice(1)}`;
@@ -177,7 +210,7 @@ export class WindView {
     else if (now - e.at > 3 * 3600) html = `<p class="notice bad">Windkarte ist alt: geladen ${age(e.at, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('wind-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('wind-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Vorhersage alle ${STEP_KM} km, dazwischen geschätzt. Berge und Täler können abweichen.`;
+    this.$('wind-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Vorhersage etwa alle ${Math.round(this.area.km / 5) * 5} km, dazwischen geschätzt. Berge und Täler können abweichen.`;
   }
 
   play() {

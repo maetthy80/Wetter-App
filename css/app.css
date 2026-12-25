@@ -238,4 +238,3 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .wind-mark { display: flex; flex-direction: column; align-items: center; justify-content: center; color: #0b1620; }
 .wind-mark svg { width: 1.15rem; height: 1.15rem; fill: currentColor; stroke: #fff; stroke-width: 1; paint-order: stroke; }
 .wind-mark b { font-size: .85rem; line-height: 1.1; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
-.wind-sparse .odd { display: none; }

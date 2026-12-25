@@ -1,9 +1,7 @@
-// Winddaten für die Karte: kleines Raster um den Ort, Vorhersage von Open-Meteo.
-// Jeder Rasterpunkt zählt beim Dienst als eigener Abruf, deshalb nur 7 × 7 Punkte.
+// Winddaten für die Karte: Raster über Deutschland oder um einen Ort im Ausland, Vorhersage von Open-Meteo.
+// Jeder Rasterpunkt zählt beim Dienst als eigener Abruf (10.000 am Tag), deshalb ein grobes Raster.
 
-export const GRID = 7;
 export const HOURS_SHOWN = 48;
-export const STEP_KM = 45; // so passt das ganze Raster auf ein Handy
 const RAD = Math.PI / 180;
 
 /** Stufen in km/h. Ab 50, 65, 90 und 120 liegen auch die Warnschwellen des DWD für Böen. */
@@ -19,21 +17,38 @@ export function windColor(v) {
   return colors[i];
 }
 
-/** Rasterpunkte zeilenweise von Nordwest nach Südost, gleichmäßig auf der Mercator-Karte. Die Mitte ist der Ort. */
-export function windGrid({ lat, lon }) {
+const mercator = (lat) => Math.asinh(Math.tan(lat * RAD)) / (2 * Math.PI); // Anteil am Erdumfang auf der Karte
+const box = { south: 47.27, west: 5.86, north: 55.06, east: 15.05 }; // Deutschland
+/** Festes Raster für alle Orte in Deutschland: So gilt eine Abfrage für alle zusammen */
+export const GERMANY = { id: 'de', lat: 51.31, lon: 10.45, cols: 11, rows: 15, km: 68, box };
+const AROUND = { cols: 7, rows: 7, km: 45 }; // im Ausland rund um den Ort
+
+/** Gebiet der Windkarte zum Ort. Dient auch als Schlüssel für den Zwischenspeicher. */
+export const windArea = ({ lat, lon }) => (lat >= box.south && lat <= box.north && lon >= box.west && lon <= box.east ? GERMANY : { lat, lon, ...AROUND });
+
+/** Rasterpunkte zeilenweise von Nordwest nach Südost, gleichmäßig auf der Mercator-Karte */
+export function windGrid({ lat, lon, cols, rows, km }) {
   const mid = Math.max(-80, Math.min(80, lat));
-  const step = STEP_KM / (40075 * Math.cos(mid * RAD)); // Anteil am Erdumfang auf der Karte
-  const y0 = Math.asinh(Math.tan(mid * RAD)) / (2 * Math.PI);
-  const latAt = (row) => Math.atan(Math.sinh(2 * Math.PI * (y0 - row * step))) / RAD;
-  const lonAt = (col) => lon + col * step * 360;
-  const half = (GRID - 1) / 2;
+  const step = km / (40075 * Math.cos(mid * RAD));
+  const y0 = mercator(mid);
+  const latAt = (row) => Math.atan(Math.sinh(2 * Math.PI * (y0 - (row - (rows - 1) / 2) * step))) / RAD;
+  const lonAt = (col) => lon + (col - (cols - 1) / 2) * step * 360;
   const points = [];
-  for (let r = -half; r <= half; r++) for (let c = -half; c <= half; c++) points.push({ lat: latAt(r), lon: lonAt(c) });
-  return { points, step, bounds: { north: latAt(-half), south: latAt(half), west: lonAt(-half), east: lonAt(half) } };
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) points.push({ lat: latAt(r), lon: lonAt(c) });
+  return { points, step, cols, rows, bounds: { north: latAt(0), south: latAt(rows - 1), west: lonAt(0), east: lonAt(cols - 1) } };
 }
 
-export function windUrl(place) {
-  const { points } = windGrid(place);
+/** Lage eines Ortes zwischen den Rasterpunkten: vier Nachbarn [Index, Gewicht] */
+export function neighbours({ step, cols, rows, bounds }, { lat, lon }) {
+  const gx = Math.max(0, Math.min(cols - 1, (lon - bounds.west) / 360 / step));
+  const gy = Math.max(0, Math.min(rows - 1, (mercator(bounds.north) - mercator(lat)) / step));
+  const c = Math.min(cols - 2, Math.floor(gx)); const r = Math.min(rows - 2, Math.floor(gy));
+  const [fx, fy, k] = [gx - c, gy - r, r * cols + c];
+  return [[k, (1 - fx) * (1 - fy)], [k + 1, fx * (1 - fy)], [k + cols, (1 - fx) * fy], [k + cols + 1, fx * fy]].filter(([, w]) => w > 1e-6);
+}
+
+export function windUrl(area) {
+  const { points } = windGrid(area);
   const q = new URLSearchParams({
     latitude: points.map((p) => p.lat.toFixed(3)).join(),
     longitude: points.map((p) => ((((p.lon + 180) % 360) + 360) % 360 - 180).toFixed(3)).join(),
@@ -46,8 +61,8 @@ export function windUrl(place) {
 }
 
 /** Ergebnis: je Stunde speed, gust und die Richtung, in die der Wind weht, als Vektor (u nach Ost, v nach Nord) */
-export function parseWind(json) {
-  const n = GRID * GRID;
+export function parseWind(json, { cols, rows }) {
+  const n = cols * rows;
   const times = json?.[0]?.hourly?.time;
   if (!Array.isArray(json) || json.length !== n || !Array.isArray(times) || times.length < 2 || typeof times[0] !== 'number'
     || json.some((p) => p?.hourly?.time?.[0] !== times[0] || p.hourly.time.length !== times.length || !Array.isArray(p.hourly.wind_speed_10m))) {
@@ -74,16 +89,15 @@ export const mixValue = (a, b, f) => (f === 0 ? a : a + (b - a) * f);
 /** Drehwinkel des Pfeils in Grad (0 = nach Norden), auch zwischen zwei Stunden */
 export const heading = (a, b, k, f) => Math.atan2(mixValue(a.u[k], b.u[k], f), mixValue(a.v[k], b.v[k], f)) / RAD;
 
-/** Färbt size × size Bildpunkte: linear zwischen den Rasterpunkten und zwischen den Stunden a und b */
-export function paintWind(pixels, size, a, b, f) {
-  const scale = (GRID - 1) / size;
-  for (let y = 0; y < size; y++) {
-    const gy = (y + 0.5) * scale; const r = Math.min(GRID - 2, Math.floor(gy)); const fy = gy - r;
-    for (let x = 0; x < size; x++) {
-      const gx = (x + 0.5) * scale; const c = Math.min(GRID - 2, Math.floor(gx)); const fx = gx - c;
-      const k = r * GRID + c;
+/** Färbt width × height Bildpunkte: linear zwischen den Rasterpunkten und zwischen den Stunden a und b */
+export function paintWind(pixels, width, height, { cols, rows }, a, b, f) {
+  for (let y = 0; y < height; y++) {
+    const gy = (y + 0.5) * (rows - 1) / height; const r = Math.min(rows - 2, Math.floor(gy)); const fy = gy - r;
+    for (let x = 0; x < width; x++) {
+      const gx = (x + 0.5) * (cols - 1) / width; const c = Math.min(cols - 2, Math.floor(gx)); const fx = gx - c;
+      const k = r * cols + c;
       const at = (i) => mixValue(a[i], b[i], f);
-      pixels[y * size + x] = windColor((at(k) * (1 - fx) + at(k + 1) * fx) * (1 - fy) + (at(k + GRID) * (1 - fx) + at(k + GRID + 1) * fx) * fy);
+      pixels[y * width + x] = windColor((at(k) * (1 - fx) + at(k + 1) * fx) * (1 - fy) + (at(k + cols) * (1 - fx) + at(k + cols + 1) * fx) * fy);
     }
   }
 }

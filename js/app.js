@@ -8,7 +8,7 @@ import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } fro
 import { skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
 import { icon, weatherText, windArrow, windFrom } from './weather.js';
-import { parseWind, windUrl } from './wind-data.js';
+import { parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,7 +63,7 @@ const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, ne
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
-const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange, keepOnlyLatest: true });
+const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange: () => render(), keepOnlyLatest: true }); // je Gebiet, nicht je Ort
 
 /** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
 const stations = new Map();
@@ -106,7 +106,7 @@ function refresh(force = false) {
   }
   alerts.load(p, force);
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
-  if (route().view === 'wind') wind.load(p, force);
+  if (route().view === 'wind') wind.load(windArea(p), force);
 }
 
 const deviceTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -259,8 +259,8 @@ function render() {
     radarView.update(p, radar.get(p), tzOf(p));
   }
   if (r.view === 'wind') {
-    windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(active(), true) });
-    windView.update(p, wind.get(p), tzOf(p), shown(p).e?.data?.hours);
+    windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(windArea(active()), true) });
+    windView.update(p, wind.get(windArea(p)), tzOf(p), shown(p).e?.data?.hours);
   }
 }
 

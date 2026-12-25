@@ -216,29 +216,34 @@ const tests = {
     await p.sees('#wind-time', 'Heute 15:00');
     await p.waitForTimeout(400);
     const res = await p.evaluate(([lat0, lon0]) => {
-      const world = 256 * 2 ** 7;
+      const c = document.querySelector('canvas.wind-layer');
+      const cr = c.getBoundingClientRect();
+      const world = cr.width / (10 * 68 / (40075 * Math.cos((51.31 * Math.PI) / 180))); // Rasterbreite ist bekannt
       const lonLat = (x, y) => { const n = Math.PI - (2 * Math.PI * y) / world; return [(x / world) * 360 - 180, (Math.atan(Math.sinh(n)) * 180) / Math.PI]; };
       const pin = document.querySelector('#view-wind .pin').getBoundingClientRect();
       const ox = ((lon0 + 180) / 360) * world - pin.x - pin.width / 2;
       const oy = (0.5 - Math.asinh(Math.tan((lat0 * Math.PI) / 180)) / (2 * Math.PI)) * world - pin.y - pin.height / 2;
-      const marks = [...document.querySelectorAll('.wind-mark')].map((m) => {
+      const marks = [...document.querySelectorAll('.wind-mark')].filter((m) => m.offsetWidth).map((m) => {
         const r = m.getBoundingClientRect();
         return { lat: lonLat(r.x + r.width / 2 + ox, r.y + r.height / 2 + oy)[1], v: Number(m.innerText), turn: m.firstChild.style.transform };
       });
-      const c = document.querySelector('canvas.wind-layer');
-      const d = c.getContext('2d').getImageData(75, 0, 1, 150).data;
-      return { marks, top: [...d.slice(0, 3)], bottom: [...d.slice(-4, -1)] };
+      const d = c.getContext('2d').getImageData(60, 0, 1, c.height).data;
+      const box = document.querySelector('#view-wind .map').getBoundingClientRect();
+      const y = (lat) => (0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * world - oy; const x = (lon) => ((lon + 180) / 360) * world - ox;
+      const fits = y(55.06) >= box.top && y(47.27) <= box.bottom && x(5.86) >= box.left && x(15.05) <= box.right;
+      return { fits, marks, top: [...d.slice(0, 3)], bottom: [...d.slice(-4, -1)] };
     }, [KASSEL.lat, KASSEL.lon]);
-    assert.equal(res.marks.length, 48);
+    assert.ok(res.fits, 'ganz Deutschland ist zu sehen');
+    assert.ok(res.marks.length >= 30 && res.marks.length <= 60, `${res.marks.length} Pfeile`);
     for (const m of res.marks) {
-      assert.ok(Math.abs(m.v - (30 + (m.lat - 51) * 10)) <= 0.8, `Wert ${m.v} bei Breite ${m.lat}`);
+      assert.ok(Math.abs(m.v - (30 + (m.lat - 51) * 5)) <= 0.8, `Wert ${m.v} bei Breite ${m.lat}`);
       assert.equal(m.turn, 'rotate(90deg)'); // Westwind weht nach Osten
     }
-    assert.deepEqual(res.top, [240, 222, 80]); // Norden: ab 40 km/h
-    assert.deepEqual(res.bottom, [142, 210, 190]); // Süden: 21 km/h, also ab 20
+    assert.deepEqual(res.top, [245, 160, 40]); // Norden: 52 km/h, also ab 50
+    assert.deepEqual(res.bottom, [205, 228, 240]); // Süden: unter 20 km/h
     await p.fill('#wind-slider', '24'); await p.sees('#wind-time', 'Morgen 15:00'); await p.sees('#wind-kind', '+24 Std.');
-    const calmValue = Number(await p.locator('.wind-mark b').first().innerText());
-    await p.click('[data-layer=gust]'); assert.equal(Number(await p.locator('.wind-mark b').first().innerText()), calmValue + 31);
+    const calmValue = Number(await p.locator('.wind-mark:visible b').first().innerText());
+    await p.click('[data-layer=gust]'); assert.equal(Number(await p.locator('.wind-mark:visible b').first().innerText()), calmValue + 31);
     // "Am Ort" stimmt mit der Stundenliste überein
     const hour = H.forecast(p.t).hourly; const at = hour.time.indexOf(Math.floor(NOW / 3600000) * 3600 + 24 * 3600);
     await p.sees('#wind-here', `${Math.round(hour.wind_speed_10m[at])} km/h`); await p.sees('#wind-more', `Böen ${Math.round(hour.wind_gusts_10m[at + 1])}`);
@@ -247,6 +252,13 @@ const tests = {
     assert.ok(Number(await p.inputValue('#wind-slider')) < 48);
     await p.click('[data-nav=home]'); await p.click('[data-nav=wind]'); await p.waitForTimeout(200);
     assert.equal(asked, 1, 'höchstens eine Abfrage pro Stunde');
+    // Anderer Ort in Deutschland: keine neue Abfrage. Im Ausland: Karte rund um den Ort
+    const go = (x) => p.evaluate((pl) => { localStorage['wetter-app:places'] = JSON.stringify([pl]); }, x);
+    await go({ ...KASSEL, id: 'b', name: 'Bitburg', lat: 49.97, lon: 6.52 }); await p.reload(); await p.sees('#wind-time', 'Heute 15:00'); await p.waitForTimeout(300);
+    assert.equal(asked, 1, 'eine Abfrage gilt für ganz Deutschland');
+    await go({ ...KASSEL, id: 's', name: 'Wien', lat: 48.21, lon: 16.37 }); await p.reload(); await p.sees('#wind-stand', 'etwa alle 45 km'); await p.sees('#wind-time', 'Heute 15:00');
+    assert.equal(asked, 2); assert.equal(await p.locator('.wind-mark').count(), 49);
+    await go(KASSEL); await p.reload(); await p.sees('#wind-stand', 'etwa alle 70 km'); await p.sees('#wind-time', 'Heute 15:00');
     p.m.wind = () => ({ status: 429, json: { error: true } });
     await p.later(5 * 3600000); await p.reload();
     await p.sees('#wind-msg', 'Abfragelimit'); await p.sees('#wind-msg', 'vor 5 Std.'); await p.sees('#wind-time', 'Heute 20:00');

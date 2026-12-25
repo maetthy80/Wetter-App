@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
-import { GRID, heading, parseWind, windGrid, windUrl } from '../js/wind-data.js';
+import { GERMANY, heading, neighbours, parseWind, windArea, windGrid, windUrl } from '../js/wind-data.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
 import { groupPlaces, placeArea } from '../js/places.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
@@ -298,23 +298,37 @@ test('Tagesbeginn, auch bei Zeitumstellung um Mitternacht', () => {
 });
 
 test('Windkarte: Raster, Adresse und Böen der kommenden Stunde', () => {
-  const g = windGrid(BITBURG);
-  const mid = g.points[(GRID * GRID - 1) / 2];
-  assert.ok(Math.abs(mid.lat - BITBURG.lat) < 1e-9 && Math.abs(mid.lon - BITBURG.lon) < 1e-9);
+  const sydney = { lat: -33.87, lon: 151.21 };
+  const g = windGrid(windArea(sydney));
+  const mid = g.points[24];
+  assert.ok(Math.abs(mid.lat - sydney.lat) < 1e-9 && Math.abs(mid.lon - sydney.lon) < 1e-9);
   const km = (a, b) => 6371 * 2 * Math.asin(Math.hypot(Math.sin((a.lat - b.lat) * Math.PI / 360), Math.sin((a.lon - b.lon) * Math.PI / 360) * Math.cos(a.lat * Math.PI / 180)));
   assert.ok(Math.abs(km(g.points[24], g.points[25]) - 45) < 1 && Math.abs(km(g.points[24], g.points[31]) - 45) < 1);
   assert.ok(g.points[0].lat > mid.lat && g.points[0].lon < mid.lon, 'beginnt im Nordwesten');
-  const lons = new URL(windUrl({ lat: -17, lon: 179.5 })).searchParams.get('longitude').split(',').map(Number);
-  assert.ok(lons.length === GRID * GRID && lons.every((l) => l >= -180 && l <= 180), 'Datumsgrenze');
+
+  // Ganz Deutschland liegt im Raster, und jeder deutsche Ort nutzt dieselbe Abfrage
+  const de = windGrid(GERMANY);
+  assert.equal(de.points.length, 165);
+  assert.ok(de.bounds.south < 47.27 && de.bounds.north > 55.06 && de.bounds.west < 5.86 && de.bounds.east > 15.05, JSON.stringify(de.bounds));
+  assert.ok(Math.abs(km(de.points[82], de.points[83]) - 68) < 1);
+  for (const p of [BITBURG, { lat: 54.91, lon: 8.31 }, { lat: 47.42, lon: 10.98 }, { lat: 51.15, lon: 14.99 }]) assert.equal(windArea(p), GERMANY);
+  assert.ok(windUrl(GERMANY).length < 6000);
+  // Wert am Ort: Eine Fläche, die linear mit der Länge steigt, wird genau getroffen
+  const near = neighbours(de, BITBURG);
+  assert.ok(Math.abs(near.reduce((s, [k, w]) => s + de.points[k].lon * w, 0) - BITBURG.lon) < 1e-9);
+  assert.ok(Math.abs(near.reduce((s, [k, w]) => s + de.points[k].lat * w, 0) - BITBURG.lat) < 0.02);
+
+  const lons = new URL(windUrl(windArea({ lat: -17, lon: 179.5 }))).searchParams.get('longitude').split(',').map(Number);
+  assert.ok(lons.length === 49 && lons.every((l) => l >= -180 && l <= 180), 'Datumsgrenze');
 
   const point = { hourly: { time: [0, 3600, 7200], wind_speed_10m: [10, 20, null], wind_direction_10m: [350, 10, null], wind_gusts_10m: [1, 2, 3] } };
-  const list = Array.from({ length: GRID * GRID }, () => point);
-  const { frames } = parseWind(list);
+  const list = Array.from({ length: 49 }, () => point);
+  const { frames } = parseWind(list, g);
   assert.deepEqual(frames.map((f) => [f.speed[0], f.gust[0]]), [[10, 2], [20, 3]]);
   const between = heading(frames[0], frames[1], 0, 0.5); // von 350 nach 10 Grad geht es über Nord, nicht über Süd
   assert.ok(Math.abs(Math.abs(between) - 180) < 10, String(between));
-  assert.throws(() => parseWind(list.slice(1)));
-  assert.throws(() => parseWind(point));
+  assert.throws(() => parseWind(list.slice(1), g));
+  assert.throws(() => parseWind(point, g));
 });
 
 test('DWD-Vorhersage: gleiche Stundenlogik wie Open-Meteo', () => {

@@ -7,8 +7,8 @@ export const NO_MAP = '<p class="notice bad">Die Karte konnte nicht geladen werd
 export const TILES_FAILED = '<p class="notice bad">Der Kartenhintergrund lädt nicht vollständig (OpenStreetMap nicht erreichbar).</p>';
 
 /** Karte mit OpenStreetMap-Hintergrund. onTiles meldet, ob Kacheln fehlen. */
-export function createMap(el, credit, onTiles) {
-  const map = L.map(el, { minZoom: 6, maxZoom: 13, zoomControl: false, attributionControl: false });
+export function createMap(el, credit, onTiles, options) {
+  const map = L.map(el, { minZoom: 6, maxZoom: 13, zoomControl: false, attributionControl: false, ...options });
   L.control.zoom({ zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
   L.control.attribution({ prefix: false }).addTo(map)
     .addAttribution('Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende')
