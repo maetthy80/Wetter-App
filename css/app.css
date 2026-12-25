@@ -335,7 +335,9 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .map-switch { position: absolute; z-index: 1; top: .6rem; right: .6rem; display: flex; border-radius: .75rem; overflow: hidden; background: var(--card); box-shadow: 0 1px 4px #0006; }
 .map-switch button { min-height: 2.75rem; padding: 0 1rem; border: 0; background: none; color: var(--text); }
 .map-switch button[aria-pressed=true] { background: var(--accent); color: var(--card); font-weight: 700; }
-.wind-layer { opacity: .6; }
-.wind-mark { display: flex; flex-direction: column; align-items: center; justify-content: center; color: #0b1620; }
-.wind-mark svg { width: 1.15rem; height: 1.15rem; fill: currentColor; stroke: #fff; stroke-width: 1; paint-order: stroke; }
-.wind-mark b { font-size: .85rem; line-height: 1.1; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
+.wind-layer { opacity: .72; }
+.wind-flow { pointer-events: none; }
+#view-wind .leaflet-tile-pane { filter: grayscale(1) contrast(.9); } /* Die Farbe gehört dem Wind */
+.wind-mark { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #0a1c2c, 0 0 4px #0a1c2ccc, 0 1px 6px #0a1c2c99; }
+.wind-legend { flex-wrap: wrap; } .wind-legend i { flex: 0 0 100%; border-radius: .25rem; margin-bottom: .15rem; }
+@media (prefers-color-scheme: dark) { #view-wind .leaflet-tile-pane { filter: invert(1) grayscale(1) brightness(.75) contrast(.9); } }

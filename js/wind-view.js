@@ -1,12 +1,13 @@
-// Windkarte mit Zeitregler: Farbfläche, Pfeile und Werte in km/h.
+// Windkarte mit Zeitregler: weiche Farbfläche, fließende Linien und wenige Werte in km/h.
 import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dateTime } from './time.js';
-import { windFrom } from './weather.js';
-import { HOURS_SHOWN, WIND_SCALE, heading, mixValue, neighbours, paintWind, windArea, windGrid } from './wind-data.js';
+import { windArrow, windFrom } from './weather.js';
+import { HOURS_SHOWN, WIND_SCALE, mixValue, neighbours, windArea, windGrid, windPainter } from './wind-data.js';
+import { WindFlow } from './wind-flow.js';
 
 const PIXELS = 22500; // Bildpunkte der Farbfläche
-const MARK_PX = 44; // Mindestabstand der Pfeile, sonst überlappen die Zahlen
+const MARK_PX = 92; // Mindestabstand der Zahlen: Farbe und Linien sagen das meiste schon
 const STEP_MS = 600; // Dauer einer Stunde in der Animation
 const HOLD_MS = 1000;
 const int = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
@@ -25,8 +26,8 @@ export class WindView {
         </div>
         <input type="range" id="wind-slider" class="map-slider" min="0" max="${HOURS_SHOWN}" step="1" value="0" aria-label="Zeitpunkt der Windvorhersage" disabled>
         <div class="radar-ticks" aria-hidden="true"><span class="tick-now">jetzt</span><span>+12 Std.</span><span>+24 Std.</span><span>+36 Std.</span><span>+48 Std.</span></div>
-        <div class="legend" aria-label="Farbskala in Kilometer pro Stunde">${
-          WIND_SCALE.map((s) => `<span><i style="background:rgb(${s.rgb.join(' ')})"></i>${s.label}</span>`).join('')}<span class="unit">km/h</span></div>
+        <div class="legend wind-legend" aria-label="Farbskala in Kilometer pro Stunde"><i style="background:linear-gradient(90deg,${
+          WIND_SCALE.map((s) => `rgb(${s.rgb.join(' ')})`).join(',')},rgb(${WIND_SCALE.at(-1).rgb.join(' ')}))"></i>${WIND_SCALE.map((s) => `<span>${s.label}</span>`).join('')}<span class="unit">km/h</span></div>
         <p class="stand" id="wind-stand"></p>
       </div>`;
     this.$ = (id) => root.querySelector(`#${id}`);
@@ -58,6 +59,7 @@ export class WindView {
     this.map ??= createMap(this.root.querySelector('.map'), 'Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>',
       (failed) => { this.tilesFailed = failed; this.message(); }, { minZoom: 4, zoomSnap: 0.25 })
       .on('zoomend', () => this.thin()).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
+    this.flow ??= new WindFlow(this.map);
     Object.assign(this, { tz, entry, hours });
     if (!this.place || placeKey(this.place) !== placeKey(place)) this.setPlace(place);
     // Vergangene Stunden entfallen: Der Regler beginnt immer bei der laufenden Stunde
@@ -66,7 +68,8 @@ export class WindView {
     if (frames[0] !== this.frames[0] || frames.length !== this.frames.length) this.setFrames(frames);
     else if (frames.length && !this.playing) this.label(this.index);
     this.message();
-    requestAnimationFrame(() => { this.map.invalidateSize(); this.fit(); });
+    requestAnimationFrame(() => { this.map.invalidateSize(); this.fit(); this.flow.place(); });
+    if (this.frames.length && !document.hidden) this.flow.start();
   }
 
   setPlace(place) {
@@ -81,6 +84,7 @@ export class WindView {
       this.frames = [];
       this.group?.remove();
       this.group = null;
+      this.flow.reset();
       this.moved = false;
       this.size = null;
       this.fit();
@@ -103,7 +107,7 @@ export class WindView {
     this.fitting = false;
   }
 
-  /** Farbfläche und Pfeile einmal je Ort anlegen, danach nur noch ändern */
+  /** Farbfläche und Zahlen einmal je Ort anlegen, danach nur noch ändern */
   build() {
     const { bounds: b, points, cols, rows } = this.grid;
     const width = Math.round(Math.sqrt(PIXELS * (cols - 1) / (rows - 1)));
@@ -112,25 +116,27 @@ export class WindView {
     this.ctx = canvas.getContext('2d');
     this.image = this.ctx.createImageData(width, height);
     this.pixels = new Uint32Array(this.image.data.buffer);
+    this.paint = windPainter(width, height, this.grid);
     const box = [[b.south, b.west], [b.north, b.east]];
-    this.group = L.layerGroup([L.svgOverlay(canvas, box, { className: 'wind-layer' }), L.rectangle(box, { fill: false, weight: 1.5, dashArray: '4 5', className: 'radar-border', interactive: false })]).addTo(this.map);
+    this.group = L.layerGroup([L.svgOverlay(canvas, box, { className: 'wind-layer' })]).addTo(this.map);
     this.marks = points.map((p) => {
-      const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 40], html: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l3.500 9L6 8l-3.500 2z"/></svg><b></b>' });
+      const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 24] });
       const el = L.marker([p.lat, p.lon], { icon, interactive: false, keyboard: false }).addTo(this.group).getElement();
-      return { p, el, svg: el.firstChild, text: el.lastChild };
+      return { p, el, text: el };
     });
     this.thin();
   }
 
-  /** Herausgezoomt nur jeden zweiten, dritten … Pfeil zeigen. Unter der Ortsmarke steht keiner. */
+  /** Nur jede zweite, dritte … Zahl zeigen, je nach Zoom. Unter der Ortsmarke steht keine. */
   thin() {
     if (!this.group) return;
-    const { step, cols } = this.grid;
+    const { step, cols, rows } = this.grid;
     const every = Math.max(1, Math.ceil(MARK_PX / (step * 256 * 2 ** this.map.getZoom())));
     const first = every > 1 ? 1 : 0; // nicht am Rand beginnen, dort wären die Zahlen abgeschnitten
     const here = this.map.latLngToLayerPoint(this.marker.getLatLng());
     this.marks.forEach((m, k) => {
-      m.shown = Math.floor(k / cols) % every === first && (k % cols) % every === first && this.map.latLngToLayerPoint(m.p).distanceTo(here) > 26;
+      const [r, c] = [Math.floor(k / cols), k % cols];
+      m.shown = r % every === first && c % every === first && r > 0 && c > 0 && r < rows - 1 && c < cols - 1 && this.map.latLngToLayerPoint(m.p).distanceTo(here) > 30;
       m.el.style.display = m.shown ? '' : 'none';
     });
     if (this.frames.length) this.draw(this.pos);
@@ -143,14 +149,16 @@ export class WindView {
       this.stop();
       this.group?.remove();
       this.group = null;
+      this.flow.reset();
       for (const id of ['wind-time', 'wind-here']) this.$(id).textContent = '–';
       for (const id of ['wind-kind', 'wind-more']) this.$(id).textContent = '';
       return;
     }
-    if (!this.group) this.build();
+    if (!this.group) { this.build(); this.flow.setGrid(this.grid); }
     this.slider.max = HOURS_SHOWN; // feste Skala, damit die Beschriftung stimmt
     if (this.playing) { this.pos = Math.min(this.pos, frames.length - 1); return; }
     this.show(Math.max(0, frames.findIndex((f) => f.t === this.selected)));
+    if (!document.hidden) this.flow.start();
   }
 
   show(i, chosen = false) {
@@ -167,13 +175,11 @@ export class WindView {
     const a = this.frames[i];
     const b = this.frames[Math.min(i + 1, this.frames.length - 1)];
     const f = pos - i;
-    paintWind(this.pixels, this.image.width, this.image.height, this.grid, a[this.layerName], b[this.layerName], f);
+    this.paint(this.pixels, a[this.layerName], b[this.layerName], f);
     this.ctx.putImageData(this.image, 0, 0);
+    this.flow.setField(a, b, f);
     this.marks.forEach((m, k) => {
       if (!m.shown) return;
-      const angle = heading(a, b, k, f);
-      m.svg.style.transform = `rotate(${Math.round(angle) || 0}deg)`;
-      m.svg.style.visibility = Number.isNaN(angle) ? 'hidden' : '';
       const text = int(mixValue(a[this.layerName][k], b[this.layerName][k], f));
       if (m.text.textContent !== text) m.text.textContent = text;
     });
@@ -194,7 +200,7 @@ export class WindView {
     this.$('wind-kind').textContent = label;
     this.$('wind-kind').classList.toggle('fc', i > 0);
     this.$('wind-here').textContent = `${int(speed)} km/h`;
-    this.$('wind-more').textContent = `${windFrom(from)}, Böen ${int(gust)}`;
+    this.$('wind-more').innerHTML = `${from === null ? '' : `${windArrow(from)}aus ${windFrom(from)}, `}Böen ${int(gust)}`;
     this.slider.value = i;
     this.slider.setAttribute('aria-valuetext', `${when} Uhr, ${label}`);
   }
@@ -239,6 +245,9 @@ export class WindView {
     };
     this.raf = requestAnimationFrame(tick);
   }
+
+  /** Seite verlassen oder App im Hintergrund: Nichts läuft weiter */
+  leave() { this.flow?.stop(); this.stop(); }
 
   stop() {
     if (!this.playing) return;

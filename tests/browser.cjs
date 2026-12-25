@@ -320,25 +320,35 @@ const tests = {
       const oy = (0.5 - Math.asinh(Math.tan((lat0 * Math.PI) / 180)) / (2 * Math.PI)) * world - pin.y - pin.height / 2;
       const marks = [...document.querySelectorAll('.wind-mark')].filter((m) => m.offsetWidth).map((m) => {
         const r = m.getBoundingClientRect();
-        return { lat: lonLat(r.x + r.width / 2 + ox, r.y + r.height / 2 + oy)[1], v: Number(m.innerText), turn: m.firstChild.style.transform };
+        return { lat: lonLat(r.x + r.width / 2 + ox, r.y + r.height / 2 + oy)[1], v: Number(m.innerText) };
       });
-      const d = c.getContext('2d').getImageData(60, 0, 1, c.height).data;
+      const colorAt = (part) => { const row = Math.round(c.height * part); const la = lonLat(cr.x + ox, cr.y + (row + 0.5) / c.height * cr.height + oy)[1]; return { v: 30 + (la - 51) * 5, rgba: [...c.getContext('2d').getImageData(60, row, 1, 1).data] }; };
       const box = document.querySelector('#view-wind .map').getBoundingClientRect();
       const y = (lat) => (0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * world - oy; const x = (lon) => ((lon + 180) / 360) * world - ox;
       const fits = y(55.06) >= box.top && y(47.27) <= box.bottom && x(5.86) >= box.left && x(15.05) <= box.right;
-      return { fits, marks, top: [...d.slice(0, 3)], bottom: [...d.slice(-4, -1)] };
+      return { fits, marks, colors: [0.12, 0.35, 0.6, 0.88].map(colorAt) };
     }, [KASSEL.lat, KASSEL.lon]);
     assert.ok(res.fits, 'ganz Deutschland ist zu sehen');
-    assert.ok(res.marks.length >= 30 && res.marks.length <= 60, `${res.marks.length} Pfeile`);
+    assert.ok(res.marks.length >= 6 && res.marks.length <= 20, `${res.marks.length} Zahlen`);
     for (const m of res.marks) {
       assert.ok(Math.abs(m.v - (30 + (m.lat - 51) * 5)) <= 0.8, `Wert ${m.v} bei Breite ${m.lat}`);
-      assert.equal(m.turn, 'rotate(90deg)'); // Westwind weht nach Osten
     }
-    assert.deepEqual(res.top, [245, 160, 40]); // Norden: 52 km/h, also ab 50
-    assert.deepEqual(res.bottom, [205, 228, 240]); // Süden: unter 20 km/h
+    const { WIND_SCALE } = await import('../js/wind-data.js');
+    for (const { v, rgba } of res.colors) { // Farbe fließt zwischen den Stufen der Skala
+      const i = WIND_SCALE.findLastIndex((x) => x.from <= v); const [lo, hi] = [WIND_SCALE[i], WIND_SCALE[i + 1]];
+      lo.rgb.forEach((c, n) => { const want = c + (hi.rgb[n] - c) * (v - lo.from) / (hi.from - lo.from); assert.ok(Math.abs(rgba[n] - want) <= 6, `${v} km/h: ${rgba} statt ${want}`); });
+    }
+    // Linien fließen, halten beim Verlassen der Seite an und stehen bei reduzierter Bewegung
+    const flow = () => p.evaluate(() => { const c = document.querySelector('.wind-flow'); return c.toDataURL().length > 5000 ? c.toDataURL() : 'leer'; });
+    const moving = async () => { const a = await flow(); assert.notEqual(a, 'leer'); await p.waitForTimeout(250); return a !== await flow(); };
+    assert.ok(await moving(), 'Linien bewegen sich');
+    await p.click('[data-nav=home]'); await p.waitForTimeout(100); assert.equal(await moving(), false, 'steht auf anderen Seiten');
+    await p.click('[data-nav=wind]'); await p.waitForTimeout(300); assert.ok(await moving());
+    await p.emulateMedia({ reducedMotion: 'reduce' }); await p.waitForTimeout(200); assert.equal(await moving(), false, 'reduzierte Bewegung');
+    await p.emulateMedia({ reducedMotion: 'no-preference' }); await p.waitForTimeout(200); assert.ok(await moving());
     await p.fill('#wind-slider', '24'); await p.sees('#wind-time', 'Morgen 15:00'); await p.sees('#wind-kind', '+24 Std.');
-    const calmValue = Number(await p.locator('.wind-mark:visible b').first().innerText());
-    await p.click('[data-layer=gust]'); assert.equal(Number(await p.locator('.wind-mark:visible b').first().innerText()), calmValue + 31);
+    const calmValue = Number(await p.locator('.wind-mark:visible').first().innerText());
+    await p.click('[data-layer=gust]'); assert.equal(Number(await p.locator('.wind-mark:visible').first().innerText()), calmValue + 31);
     // "Am Ort" stimmt mit der Stundenliste überein
     const hour = H.forecast(p.t).hourly; const at = hour.time.indexOf(Math.floor(NOW / 3600000) * 3600 + 24 * 3600);
     await p.sees('#wind-here', `${Math.round(hour.wind_speed_10m[at])} km/h`); await p.sees('#wind-more', `Böen ${Math.round(hour.wind_gusts_10m[at + 1])}`);

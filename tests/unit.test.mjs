@@ -8,7 +8,8 @@ import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccurac
 import { chartHtml, hourAtX } from '../js/day-chart.js';
 import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
-import { GERMANY, heading, neighbours, parseWind, windArea, windGrid, windUrl } from '../js/wind-data.js';
+import { GERMANY, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
+import { Particles, RIM } from '../js/wind-particles.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
 import { pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
 import * as predictor from '../vendor/neaps/tide-predictor.js';
@@ -331,7 +332,8 @@ test('Windkarte: Raster, Adresse und Böen der kommenden Stunde', () => {
   const list = Array.from({ length: 49 }, () => point);
   const { frames } = parseWind(list, g);
   assert.deepEqual(frames.map((f) => [f.speed[0], f.gust[0]]), [[10, 2], [20, 3]]);
-  const between = heading(frames[0], frames[1], 0, 0.5); // von 350 nach 10 Grad geht es über Nord, nicht über Süd
+  const half = new Particles({ cols: 1, rows: 1 }); half.setField(frames[0], frames[1], 0.5);
+  const between = Math.atan2(half.u[0], half.v[0]) * 180 / Math.PI; // von 350 nach 10 Grad geht es über Nord, nicht über Süd
   assert.ok(Math.abs(Math.abs(between) - 180) < 10, String(between));
   assert.throws(() => parseWind(list.slice(1), g));
   assert.throws(() => parseWind(point, g));
@@ -515,4 +517,42 @@ test('Gezeiten: Pegelwahl an Küste, Ostsee, im Binnenland und an der Datumsgren
   assert.deepEqual(tilesFor({ lat: -16.8, lon: 179.9 }).every((k) => /_(35|-36)$/.test(k)), true);
   const far = { h: 'x', km: 30 };
   assert.equal(tideMatters(far, 4), true); assert.equal(tideMatters(far, 300), false); assert.equal(tideMatters(far, null), false); assert.equal(tideMatters({ flat: 1, km: 1 }, 2), false);
+});
+
+test('Windkarte: Farbfläche trifft die Rasterwerte, bleibt dazwischen gerade und läuft am Rand aus', () => {
+  const grid = { cols: 6, rows: 8 }; const [w, h] = [100, 140];
+  const a = Float32Array.from({ length: 48 }, (_, k) => 10 + (k % 6) * 6 + Math.floor(k / 6) * 3);
+  const px = new Uint32Array(w * h);
+  windPainter(w, h, grid)(px, a, a, 0);
+  for (const [x, y] of [[50, 70], [30, 110], [77, 41]]) {
+    const v = 10 + ((x + 0.5) * 5 / w) * 6 + ((y + 0.5) * 7 / h) * 3;
+    assert.ok([-1, 0, 1].some((d) => windColor(v + d / 2) === px[y * w + x]), `${x},${y}`);
+  }
+  assert.equal(px[70 * w + 50] >>> 24, 255); assert.ok((px[0] >>> 24) < 10, 'Ecke durchsichtig');
+  windPainter(w, h, grid)(px, a.map(() => NaN), a, 0); assert.equal(px[70 * w + 50], 0, 'ohne Werte keine Farbe');
+});
+
+test('Windkarte: Linien folgen Richtung und Stärke des Windes, unabhängig vom Zoom', () => {
+  const grid = { cols: 11, rows: 15 };
+  const field = (u, v) => ({ u: new Float32Array(165).fill(u), v: new Float32Array(165).fill(v) });
+  const run = (u, v, cell = 40) => {
+    const p = new Particles(grid, () => 0.5); const f = field(u, v); p.setField(f, f, 0);
+    p.fill(1, { x0: 4, y0: 6, x1: 6, y1: 8 }); const [x, y] = [p.x[0], p.y[0]];
+    for (let i = 0; i < 10; i++) p.step(0.02, cell);
+    return [(p.x[0] - x) * cell, (p.y[0] - y) * cell];
+  };
+  const [ex, ey] = run(50, 0); assert.ok(ex > 5 && Math.abs(ey) < 1e-3, 'Westwind: nach rechts');
+  const [nx, ny] = run(0, 50); assert.ok(ny < -5 && Math.abs(nx) < 1e-3, 'Südwind: nach oben');
+  assert.ok(run(100, 0)[0] > ex * 1.6, 'doppelter Wind fließt deutlich schneller');
+  assert.ok(Math.abs(run(50, 0, 160)[0] - ex) < 0.05);
+  let seed = 7; const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  let many;
+  for (const [speed, least] of [[50, 24], [100, 14]]) { // bewegte Linien je Viertel der Karte, im Mittel wären es rund 40
+    many = new Particles(grid, random); const f = field(speed * 0.8, speed * 0.6); many.setField(f, f, 0); many.fill(300, { x0: RIM, y0: RIM, x1: 10 - RIM, y1: 14 - RIM });
+    for (let i = 0; i < 400; i++) many.step(0.03, 40);
+    assert.ok(many.x.every((x) => x >= RIM - 1e-5 && x <= 10 - RIM + 1e-5) && many.y.every((y) => y >= RIM - 1e-5 && y <= 14 - RIM + 1e-5), 'bleibt im Gebiet');
+    const parts = [0, 0, 0, 0]; many.life.forEach((l, i) => { if (l > 0) parts[(many.x[i] < 5 ? 0 : 1) + (many.y[i] < 7 ? 0 : 2)]++; });
+    assert.ok(Math.min(...parts) >= least, `${speed} km/h: ${parts}`);
+  }
+  const none = field(NaN, NaN); many.setField(none, none, 0); many.step(0.03, 40); assert.ok(many.x.every(Number.isFinite));
 });

@@ -1,7 +1,7 @@
 // Hält nur die App selbst offline bereit. Wetterdaten speichert die App getrennt, damit ihr Alter immer stimmt.
-const CACHE = 'wetter-app-shell-v18';
+const CACHE = 'wetter-app-shell-v19';
 const FILES = ['./', './manifest.webmanifest', './css/app.css', './vendor/leaflet/leaflet.css', './vendor/leaflet/leaflet.js',
-  './js/app.js', './js/accuracy.js', './js/day-chart.js', './js/astro.js', './js/sky-view.js', './js/alerts.js', './js/forecast.js', './js/dwd.js', './js/map.js', './js/wind-data.js', './js/wind-view.js', './js/places.js', './js/tides.js', './js/tide-tiles.js', './js/tide-view.js', './vendor/neaps/tide-predictor.js', './js/projection.js', './js/radar-data.js', './js/radar-abroad.js', './js/radar-motion.js', './js/motion-worker.js', './js/radar-view.js',
+  './js/app.js', './js/accuracy.js', './js/day-chart.js', './js/astro.js', './js/sky-view.js', './js/alerts.js', './js/forecast.js', './js/dwd.js', './js/map.js', './js/wind-data.js', './js/wind-view.js', './js/wind-flow.js', './js/wind-particles.js', './js/places.js', './js/tides.js', './js/tide-tiles.js', './js/tide-view.js', './vendor/neaps/tide-predictor.js', './js/projection.js', './js/radar-data.js', './js/radar-abroad.js', './js/radar-motion.js', './js/motion-worker.js', './js/radar-view.js',
   './js/store.js', './js/time.js', './js/weather.js', './icons/icon.svg', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

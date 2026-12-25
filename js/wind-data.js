@@ -6,15 +6,20 @@ const RAD = Math.PI / 180;
 
 /** Stufen in km/h. Ab 50, 65, 90 und 120 liegen auch die Warnschwellen des DWD für Böen. */
 export const WIND_SCALE = [
-  { from: 0, label: '0', rgb: [205, 228, 240] }, { from: 20, label: '20', rgb: [142, 210, 190] }, { from: 30, label: '30', rgb: [84, 178, 110] },
-  { from: 40, label: '40', rgb: [240, 222, 80] }, { from: 50, label: '50', rgb: [245, 160, 40] }, { from: 65, label: '65', rgb: [222, 70, 40] },
-  { from: 90, label: '90', rgb: [175, 25, 105] }, { from: 120, label: '120', rgb: [85, 20, 130] }];
-const colors = WIND_SCALE.map(({ rgb: [r, g, b] }) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0); // Bytefolge ABGR
-export function windColor(v) {
-  if (Number.isNaN(v)) return 0;
-  let i = colors.length - 1;
-  while (i > 0 && v < WIND_SCALE[i].from) i--;
-  return colors[i];
+  { from: 0, label: '0', rgb: [108, 150, 200] }, { from: 20, label: '20', rgb: [62, 160, 178] }, { from: 30, label: '30', rgb: [66, 170, 108] },
+  { from: 40, label: '40', rgb: [214, 186, 52] }, { from: 50, label: '50', rgb: [238, 142, 38] }, { from: 65, label: '65', rgb: [216, 64, 42] },
+  { from: 90, label: '90', rgb: [172, 26, 108] }, { from: 120, label: '120', rgb: [84, 22, 130] }];
+/** Farbe je halbem km/h, dazwischen fließend. Bytefolge ABGR ohne Deckkraft */
+const LUT = Uint32Array.from({ length: 2 * WIND_SCALE.at(-1).from + 1 }, (_, k) => {
+  const v = k / 2;
+  const i = Math.min(WIND_SCALE.length - 2, WIND_SCALE.findLastIndex((s) => s.from <= v));
+  const [a, b] = [WIND_SCALE[i], WIND_SCALE[i + 1]];
+  const [r, g, bl] = a.rgb.map((c, n) => Math.round(c + (b.rgb[n] - c) * (v - a.from) / (b.from - a.from)));
+  return (bl << 16) | (g << 8) | r;
+});
+/** Farbe mit Deckkraft 0 bis 255. Fehlende Werte bleiben durchsichtig */
+export function windColor(v, alpha = 255) {
+  return Number.isNaN(v) ? 0 : ((alpha << 24) | LUT[Math.max(0, Math.min(LUT.length - 1, Math.round(v * 2)))]) >>> 0;
 }
 
 const mercator = (lat) => Math.asinh(Math.tan(lat * RAD)) / (2 * Math.PI); // Anteil am Erdumfang auf der Karte
@@ -86,18 +91,39 @@ export function parseWind(json, { cols, rows }) {
 }
 
 export const mixValue = (a, b, f) => (f === 0 ? a : a + (b - a) * f);
-/** Drehwinkel des Pfeils in Grad (0 = nach Norden), auch zwischen zwei Stunden */
-export const heading = (a, b, k, f) => Math.atan2(mixValue(a.u[k], b.u[k], f), mixValue(a.v[k], b.v[k], f)) / RAD;
 
-/** Färbt width × height Bildpunkte: linear zwischen den Rasterpunkten und zwischen den Stunden a und b */
-export function paintWind(pixels, width, height, { cols, rows }, a, b, f) {
-  for (let y = 0; y < height; y++) {
-    const gy = (y + 0.5) * (rows - 1) / height; const r = Math.min(rows - 2, Math.floor(gy)); const fy = gy - r;
-    for (let x = 0; x < width; x++) {
-      const gx = (x + 0.5) * (cols - 1) / width; const c = Math.min(cols - 2, Math.floor(gx)); const fx = gx - c;
-      const k = r * cols + c;
-      const at = (i) => mixValue(a[i], b[i], f);
-      pixels[y * width + x] = windColor((at(k) * (1 - fx) + at(k + 1) * fx) * (1 - fy) + (at(k + cols) * (1 - fx) + at(k + cols + 1) * fx) * fy);
-    }
+/** Für jeden Bildpunkt einer Achse: erster von vier Rasterpunkten und deren Gewichte (Catmull-Rom, trifft die Rasterwerte genau) */
+function spline(size, n) {
+  const at = new Int32Array(size * 4); const w = new Float32Array(size * 4);
+  for (let p = 0; p < size; p++) {
+    const g = (p + 0.5) * (n - 1) / size; const c = Math.min(n - 2, Math.floor(g)); const t = g - c;
+    const k = [(-t + 2 * t * t - t ** 3) / 2, (2 - 5 * t * t + 3 * t ** 3) / 2, (t + 4 * t * t - 3 * t ** 3) / 2, (t ** 3 - t * t) / 2];
+    // Am Rand fehlt ein Nachbar: gerade weiterführen
+    if (c === 0) { k[1] += 2 * k[0]; k[2] -= k[0]; k[0] = 0; }
+    if (c === n - 2) { k[2] += 2 * k[3]; k[1] -= k[3]; k[3] = 0; }
+    for (let i = 0; i < 4; i++) { at[p * 4 + i] = Math.max(0, Math.min(n - 1, c - 1 + i)); w[p * 4 + i] = k[i]; }
   }
+  return { at, w };
+}
+
+/** Malt die Farbfläche: weich zwischen den Rasterpunkten, linear zwischen den Stunden a und b, zum Rand hin auslaufend */
+export function windPainter(width, height, { cols, rows }) {
+  const X = spline(width, cols); const Y = spline(height, rows);
+  const edge = (p, size, n) => Math.min(1, Math.min(p + 0.5, size - p - 0.5) * (n - 1) / size / 0.7); // Breite des Auslaufs in Rasterfeldern
+  const soft = (e) => e * e * (3 - 2 * e);
+  const alpha = Uint8Array.from({ length: width * height }, (_, i) => Math.round(255 * soft(edge(i % width, width, cols)) * soft(edge(Math.floor(i / width), height, rows))));
+  const line = new Float32Array(cols);
+  return (pixels, a, b, f) => {
+    for (let y = 0; y < height; y++) {
+      const [r0, r1, r2, r3] = Y.at.subarray(y * 4, y * 4 + 4); const [w0, w1, w2, w3] = Y.w.subarray(y * 4, y * 4 + 4);
+      for (let c = 0; c < cols; c++) {
+        const at = (r) => mixValue(a[r * cols + c], b[r * cols + c], f);
+        line[c] = at(r0) * w0 + at(r1) * w1 + at(r2) * w2 + at(r3) * w3;
+      }
+      for (let x = 0; x < width; x++) {
+        const i = x * 4; const p = y * width + x;
+        pixels[p] = windColor(line[X.at[i]] * X.w[i] + line[X.at[i + 1]] * X.w[i + 1] + line[X.at[i + 2]] * X.w[i + 2] + line[X.at[i + 3]] * X.w[i + 3], alpha[p]);
+      }
+    }
+  };
 }

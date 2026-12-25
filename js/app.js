@@ -291,7 +291,7 @@ function onRoute() {
   const r = route();
   const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
   if (r.view !== 'radar') radarView?.stop();
-  if (r.view !== 'wind') windView?.stop();
+  if (r.view !== 'wind') windView?.leave();
   if (changed) { chartHour = null; showPast = false; openHours.clear(); }
   lastRoute = r;
   render();
@@ -799,7 +799,7 @@ document.addEventListener('toggle', (ev) => {
 // ---------- Start und Aktualisierung ----------
 // Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
 setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { radarView?.stop(); windView?.stop(); } else { loadPlaces(); render(); refresh(); followGps(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { radarView?.stop(); windView?.leave(); } else { loadPlaces(); render(); refresh(); followGps(); } });
 addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active|source)$/.test(ev.key)) { loadPlaces(); loadSource(); onRoute(); } });
 addEventListener('online', () => refresh(true));
 addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });
