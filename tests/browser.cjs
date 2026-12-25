@@ -31,7 +31,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: () => ({ json: H.forecast(page.t, place?.tz) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), ...mocks };
+  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
@@ -260,7 +260,7 @@ const tests = {
     const good = { forecast: () => { asked.om++; return { json: H.forecast(NOW) }; }, stations: () => { asked.stations++; return { json: H.stations }; }, dwd: (u) => { asked.dwd++; asked.url = u; return { json: H.dwd(u) }; } };
     const p = await open(b, url, { mocks: { ...good } });
     await p.sees('.now', '4°');
-    await p.sees('.source', 'DWD-Station Kassel-Calden, 277 m hoch, 7 km entfernt'); await p.sees('.source', 'rechnet für deinen Ort (170 m)');
+    await p.sees('.source', 'Nächste DWD-Station: Kassel-Calden, 277 m hoch, 7 km entfernt'); await p.sees('.source', 'Angezeigt: Open-Meteo, beste Mischung (170 m)');
     assert.equal(asked.dwd, 0, 'Automatisch fragt den DWD nur bei Ausfall');
     await p.selectOption('#source-home', 'dwd');
     await p.sees('.now', '21°'); await p.sees('.now', 'Bedeckt'); await p.sees('.source', 'Kassel-Calden, 277 m hoch, 7 km entfernt');
@@ -325,6 +325,30 @@ const tests = {
     await p.click('#saved [data-act=pick][data-id=k]'); await p.sees('#top', 'Kassel');
     await p.click('[data-nav=places]'); p.on('dialog', (d) => d.accept());
     await p.click('#saved .del[data-id=g5]'); assert.equal(await p.locator('#saved li').count(), 1);
+    await p.done();
+  },
+
+  async 'Modellauswahl: jeder Menüpunkt ändert Werte und Beschriftung'(b, url) {
+    const p = await open(b, url);
+    await p.sees('.now', '4°');
+    const temp = () => p.text('.now .temp');
+    for (const [key, t, text] of [['ecmwf', '14°', 'Modell ECMWF'], ['ukmo', '24°', 'Modell UKMO'], ['icon', '34°', 'Modell ICON'], ['gfs', '44°', 'Modell GFS'], ['dwd', '21°', 'DWD-Station Kassel-Calden'], ['om', '4°', 'Open-Meteo, beste Mischung'], ['ecmwf', '14°', 'Modell ECMWF'], ['auto', '4°', 'Open-Meteo, beste Mischung']]) {
+      await p.locator('#source-home').tap(); await p.selectOption('#source-home', key);
+      await p.sees('.source', `Angezeigt: ${text}`); assert.equal(await temp(), t, key); assert.equal(await p.inputValue('#source-home'), key);
+    }
+    await p.sees('.source', 'Bei einem Ausfall springt der DWD ein');
+    // Reicht ein Modell keine 7 Tage und kennt kein Regenrisiko, fehlen nur diese Angaben
+    p.m.forecast = (u) => { const j = H.forecast(NOW, 'Europe/Berlin', u); j.hourly.precipitation_probability = j.hourly.precipitation_probability.map(() => null); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i < 110 ? v : null)); return { json: j }; };
+    await p.later(2 * 3600000); await p.selectOption('#source-home', 'gfs'); await p.waitForFunction(() => document.querySelectorAll('.days li').length === 4);
+    await p.sees('.days', '– %');
+    // Ein Modell ohne Werte oder mit Fehler zeigt eine Meldung und nie heimlich andere Werte
+    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); j.hourly.temperature_2m.fill(null); return { json: j }; };
+    await p.selectOption('#source-home', 'ukmo'); await p.sees('#view-home', 'liefert für den Ort gerade keine Werte');
+    assert.equal(await temp(), '26°', 'älterer Stand desselben Modells');
+    p.m.forecast = (u) => ({ json: H.forecast(p.t, 'Europe/Berlin', u) });
+    await p.click('[data-what=ukmo]'); await p.sees('.now', 'geladen gerade eben'); assert.equal(await temp(), '24°');
+    await p.reload(); await p.sees('.source', 'Angezeigt: Modell UKMO');
+    await p.click('.days a'); await p.sees('#view-day', 'Open-Meteo.com, Modell UKMO.');
     await p.done();
   },
 

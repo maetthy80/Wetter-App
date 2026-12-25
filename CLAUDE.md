@@ -55,7 +55,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Sonne und Mond rechnet `js/astro.js` auf dem Gerät (Meeus), geprüft gegen PyEphem.
 - Windkarte: Raster 7 × 7 in einer Open-Meteo-Abfrage. Jeder Punkt zählt als eigener Abruf (Tageslimit),
   deshalb höchstens stündlich laden und das Raster nicht vergrößern.
-- Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo, DWD. „Automatisch“ nimmt den DWD
+- Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo (beste Mischung oder
+  Modell ECMWF, UKMO, ICON, GFS), DWD. Unter dem Menü steht immer, was gerade angezeigt wird. „Automatisch“ nimmt den DWD
   nur, wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind

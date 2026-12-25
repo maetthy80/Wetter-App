@@ -1,5 +1,5 @@
 import { alertState, alertsUrl, parseAlerts } from './alerts.js';
-import { buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
+import { MODELS, buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
 import { groupPlaces, placeArea } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
@@ -36,7 +36,7 @@ function savePlaces() {
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.map(placeKey));
   for (const k of storedKeys()) {
-    const m = /^(forecast|dwd|station|alerts):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|model-\w+|station|alerts):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -59,6 +59,7 @@ const onChange = (place) => {
   render();
 };
 const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
+const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ name: 'radar', url: radarUrl, parse: parseRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
@@ -66,7 +67,7 @@ const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge:
 
 /** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
 const stations = new Map();
-const elevationOf = (p) => p.elev ?? forecast.get(p)?.data?.elevation ?? null;
+const elevationOf = (p) => p.elev ?? [forecast, ...Object.values(models)].map((s) => s.get(p)?.data?.elevation).find((x) => x != null) ?? null;
 const stationOf = (p) => stations.get(placeKey(p)) ?? read(`station:${placeKey(p)}`);
 async function findStation(p) {
   const elevation = elevationOf(p);
@@ -96,10 +97,10 @@ async function showStation(p) {
 function refresh(force = false) {
   const p = active();
   if (!p) return;
-  if (source === 'dwd') dwd.load(p, force).then(() => showStation(p));
+  if (source !== 'auto') SOURCES_LIST[source].service.load(p, force).then(() => showStation(p));
   else {
     forecast.load(p, force).then(async () => {
-      if (source === 'auto' && needsBackup(p)) await dwd.load(p, force);
+      if (needsBackup(p)) await dwd.load(p, force);
       if (!forecast.get(p)?.loading) showStation(p); // erst danach ist die Höhe des Ortes bekannt
     });
   }
@@ -109,12 +110,21 @@ function refresh(force = false) {
 }
 
 const deviceTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? (p.id === 'gps' ? deviceTz() : null) ?? DEFAULT_TZ;
+const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? Object.values(models).map((s) => s.get(p)?.data?.tz).find(Boolean) ?? (p.id === 'gps' ? deviceTz() : null) ?? DEFAULT_TZ;
 
 // ---------- Quelle der Vorhersage ----------
-const SOURCE_NAMES = { auto: 'Automatisch', om: 'Open-Meteo', dwd: 'DWD' };
+/** Auswahlmenü: Name im Menü, Beschreibung darunter, Dienst */
+const SOURCES_LIST = {
+  auto: { group: '', name: 'Automatisch (empfohlen)' },
+  om: { group: 'Open-Meteo', name: 'Beste Mischung', text: 'Open-Meteo, beste Mischung', note: 'Dieselben Werte wie „Automatisch“, aber ohne Ersatz bei einem Ausfall.', service: forecast },
+  ecmwf: { group: 'Open-Meteo', name: 'ECMWF (Europa)', text: 'Modell ECMWF', note: 'Weltweites Modell aus Europa, Raster 9 km.', service: models.ecmwf },
+  ukmo: { group: 'Open-Meteo', name: 'UKMO (Großbritannien)', text: 'Modell UKMO', note: 'Britisches Modell, weltweit Raster 10 km.', service: models.ukmo },
+  icon: { group: 'Open-Meteo', name: 'ICON (Deutschland)', text: 'Modell ICON', note: 'Modell des DWD, in Mitteleuropa feiner, weltweit Raster 11 km.', service: models.icon },
+  gfs: { group: 'Open-Meteo', name: 'GFS (USA)', text: 'Modell GFS', note: 'Amerikanisches Modell, weltweit Raster 13 km.', service: models.gfs },
+  dwd: { group: 'Deutscher Wetterdienst', name: 'DWD-Station', text: 'DWD-Station', service: dwd },
+};
 let source = 'auto';
-function loadSource() { const s = read('source'); source = Object.hasOwn(SOURCE_NAMES, s ?? '') ? s : 'auto'; }
+function loadSource() { const s = read('source'); source = Object.hasOwn(SOURCES_LIST, s ?? '') ? s : 'auto'; }
 loadSource();
 
 /** Open-Meteo ist ausgefallen und hat nichts Brauchbares mehr */
@@ -124,9 +134,9 @@ function needsBackup(p) {
 }
 /** Welche Vorhersage gerade zu sehen ist. backup: DWD springt für Open-Meteo ein */
 function shown(p) {
+  if (source !== 'auto') return { e: SOURCES_LIST[source].service.get(p), used: source, backup: false };
   const [om, own] = [forecast.get(p), dwd.get(p)];
-  if (source === 'dwd') return { e: own, used: 'dwd', backup: false };
-  if (source === 'auto' && needsBackup(p) && own?.data && own.at > (om.at ?? 0)) return { e: own, used: 'dwd', backup: true };
+  if (needsBackup(p) && own?.data && own.at > (om.at ?? 0)) return { e: own, used: 'dwd', backup: true };
   return { e: om, used: 'om', backup: false };
 }
 
@@ -137,32 +147,40 @@ document.addEventListener('focusout', (ev) => { if (ev.target.closest?.('.source
 document.addEventListener('change', (ev) => {
   if (!ev.target.closest?.('.source select')) return;
   picking = 0;
+  const byKeyboard = ev.target.matches(':focus-visible');
   source = ev.target.value;
   if (!write('source', source)) toast('Die Auswahl gilt nur, bis du die App schließt.');
   render();
   refresh();
-  document.querySelector('main > section:not([hidden]) .source select')?.focus({ preventScroll: true });
+  if (byKeyboard) document.querySelector('main > section:not([hidden]) .source select')?.focus({ preventScroll: true });
 });
 
-const stationText = (s) => `<b>DWD-Station ${esc(s.name)}${s.height === null ? '' : `, ${Math.round(s.height)} m hoch`}</b>${s.km === null ? '' : `, ${s.km < 1 ? 'unter 1' : Math.round(s.km)} km entfernt`}`;
+const stationText = (s) => `${esc(s.name)}${s.height === null ? '' : `, ${Math.round(s.height)} m hoch`}${s.km === null ? '' : `, ${s.km < 1 ? 'unter 1' : Math.round(s.km)} km entfernt`}`;
 
-/** Auswahl der Quelle, darunter immer die Wetterstation zum Ort */
+/** Auswahl der Quelle, darunter was gerade angezeigt wird und die Wetterstation zum Ort */
 function sourceHtml(view, p) {
   const { e, used } = shown(p);
   const near = stationOf(p);
   const elevation = elevationOf(p);
-  let info;
-  if (used === 'dwd' && e?.data) {
+  const { text, note } = SOURCES_LIST[used];
+  const lines = [];
+  if (used === 'dwd') {
     // Nach einem Stationswechsel gehören ältere Daten noch zur alten Station
-    const own = e.data.station;
-    const s = !near ? own : near.name === own.name ? near : { ...own, km: null };
-    const higher = s.height === null || elevation === null ? 0 : s.height - elevation;
-    info = `${stationText(s)}${Math.abs(higher) < 200 ? '' : `<br>Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`}`;
+    const own = e?.data?.station;
+    const s = !own ? near : !near ? own : near.name === own.name ? near : { ...own, km: null };
+    lines.push(`<b>${e?.data ? 'Angezeigt' : 'Gewählt'}: ${text}${s ? ` ${stationText(s)}` : ''}</b>`);
+    const higher = !s || s.height === null || elevation === null ? 0 : s.height - elevation;
+    if (Math.abs(higher) >= 200) lines.push(`Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`);
   } else {
-    info = [near && stationText(near), source !== 'dwd' && `Open-Meteo rechnet für deinen Ort${elevation === null ? '' : ` (${Math.round(elevation)} m)`}, nicht für die Station.`].filter(Boolean).join('<br>');
+    lines.push(`<b>${e?.data ? 'Angezeigt' : 'Gewählt'}: ${text}</b>${elevation === null ? '' : ` (${Math.round(elevation)} m)`}`);
+    lines.push(source === 'auto' ? 'Bei einem Ausfall springt der DWD ein.' : note);
+    if (near) lines.push(`Nächste DWD-Station: ${stationText(near)}`);
   }
+  const option = ([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.name}</option>`;
+  const all = Object.entries(SOURCES_LIST);
+  const groups = [...new Set(all.map(([, x]) => x.group))].map((g) => [g, all.filter(([, x]) => x.group === g)]);
   return `<div class="source"><label for="source-${view}">Vorhersage von</label><select id="source-${view}">${
-    Object.entries(SOURCE_NAMES).map(([k, name]) => `<option value="${k}"${k === source ? ' selected' : ''}>${name}</option>`).join('')}</select>${info ? `<small>${info}</small>` : ''}</div>`;
+    groups.map(([g, list]) => (g ? `<optgroup label="${g}">${list.map(option).join('')}</optgroup>` : list.map(option).join(''))).join('')}</select><small>${lines.join('<br>')}</small></div>`;
 }
 
 // ---------- Navigation über die Adresse (#/…), damit die Zurück-Geste funktioniert ----------
@@ -298,7 +316,7 @@ function alertsHtml(p, now) {
 
 function forecastNotice(p, now) {
   const { e, used, backup } = shown(p);
-  const retry = retryBtn(used === 'dwd' ? 'dwd' : 'forecast');
+  const retry = retryBtn(used === 'om' ? 'forecast' : used);
   if (backup) {
     return `<div class="notice"><strong>Open-Meteo ist gerade nicht verfügbar.</strong> ${esc(forecast.get(p).error.message)}. Du siehst stattdessen die Vorhersage des DWD, geladen ${age(e.at, now)}.<br>${retryBtn('forecast')}</div>`;
   }
@@ -415,7 +433,7 @@ function renderDay(p, key) {
             <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>`;
         }).join('')}</tbody></table>
         <p class="stand">Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur und Wind zu Beginn, Regen, Böen und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>
-        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>.'} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
+        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${used === 'dwd' ? '' : `, ${SOURCES_LIST[used].text}.`} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
     }
   } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);
@@ -566,7 +584,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry') ({ alerts, dwd }[el.dataset.what] ?? forecast).load(active(), true);
+  if (act === 'retry') ({ alerts, dwd, ...models }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
   if (act === 'gps') useGps();
   if (act === 'add') {
@@ -610,7 +628,7 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), alerts.restore(p)]);
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p)]);
   onRoute();
   followGps();
 })();

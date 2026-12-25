@@ -156,6 +156,14 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .hours .g1, .hours .g2 { color: var(--warm); font-weight: 700; }
 .hours .g2 { text-decoration: underline; }
 .hours .past > * { opacity: .55; }
+@media (max-width: 359px) { /* sehr schmale Handys: sonst ragt die Liste rechts aus dem Bild */
+  .hours { font-size: 1rem; }
+  .hours .t { font-size: 1.12rem; }
+  .hours thead th { font-size: .7rem; }
+  .hours thead th, .hours tbody td, .hours tbody th { padding-left: .1rem; padding-right: .1rem; }
+  .hours th:first-child { padding-left: .5rem; }
+  .hours tr > :last-child:not([colspan]) { padding-right: .5rem; }
+}
 .hours .is-now > th { box-shadow: inset 4px 0 var(--accent); }
 .hours .is-now > * { border-bottom-color: var(--accent); border-top: 1px solid var(--accent); }
 

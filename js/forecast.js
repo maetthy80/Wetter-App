@@ -3,7 +3,10 @@ import { DEFAULT_TZ, addDays, dayKey, isValidTz } from './time.js';
 
 export const DAYS_SHOWN = 7;
 
-export function forecastUrl({ lat, lon }) {
+/** Einzelne Modelle bei Open-Meteo. Ohne Angabe wählt der Dienst je Ort selbst die beste Mischung. */
+export const MODELS = { ecmwf: 'ecmwf_ifs', ukmo: 'ukmo_seamless', icon: 'icon_seamless', gfs: 'gfs_seamless' };
+
+export function forecastUrl({ lat, lon }, model = null) {
   const q = new URLSearchParams({
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
@@ -12,6 +15,7 @@ export function forecastUrl({ lat, lon }) {
     timeformat: 'unixtime', // eindeutige Zeitpunkte, auch bei der Zeitumstellung
     forecast_days: DAYS_SHOWN + 1, // ein Tag Reserve
   });
+  if (model) q.set('models', model);
   return `https://api.open-meteo.com/v1/forecast?${q}`;
 }
 
@@ -42,8 +46,10 @@ export function parseForecast(json) {
       gust: at('wind_gusts_10m', i + 1),
     });
   }
+  // Unbekannte Orte oder Ausfälle eines Modells meldet der Dienst nur mit leeren Werten
+  if (hours.every((x) => x.temp === null)) throw new Error('Dieses Modell liefert für den Ort gerade keine Werte');
   const c = json.current;
-  const current = typeof c?.time === 'number' ? {
+  const current = typeof c?.time === 'number' && num(c.temperature_2m) !== null ? {
     t: c.time, temp: num(c.temperature_2m), feels: num(c.apparent_temperature), humidity: num(c.relative_humidity_2m),
     isDay: c.is_day !== 0, code: num(c.weather_code), wind: num(c.wind_speed_10m), dir: num(c.wind_direction_10m), gust: num(c.wind_gusts_10m),
   } : null;
@@ -76,7 +82,7 @@ export function buildDays(fc, now) {
     groups.get(key).push(h);
   }
   return [...groups]
-    .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || hours.length >= 23))
+    .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || (hours.length >= 23 && values(hours, 'temp').length >= 23))) // manche Modelle reichen keine 7 Tage
     .map(([key, hours]) => ({
       key, hours,
       code: dayCode(hours),

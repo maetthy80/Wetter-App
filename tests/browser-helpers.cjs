@@ -41,7 +41,8 @@ exports.wind = (nowMs, url) => {
 };
 
 /** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 8 Tage ab örtlicher Mitternacht. */
-exports.forecast = (nowMs, tz = 'Europe/Berlin') => {
+exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
+  const shift = { ecmwf_ifs: 10, ukmo_seamless: 20, icon_seamless: 30, gfs_seamless: 40 }[new URL(url).searchParams.get('models')] ?? 0; // je Modell andere Temperatur
   const key = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));
   let start = Math.floor(nowMs / 3600000) * 3600;
   while (key(start - 3600) === key(nowMs / 1000)) start -= 3600;
@@ -53,8 +54,8 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin') => {
   const code = rain.map((r, i) => (r >= 10 ? 95 : r >= 4 ? 65 : r >= 1 ? 63 : r > 0 ? 61 : i > 96 && i < 104 ? 73 : [0, 1, 2, 3, 45][Math.floor(i / 11) % 5]));
   return {
     timezone: tz, elevation: 170,
-    current: { time: Math.floor(nowMs / 900000) * 900, temperature_2m: 4.3, apparent_temperature: -0.4, relative_humidity_2m: 87, is_day: 1, weather_code: 2, wind_speed_10m: 18.2, wind_direction_10m: 230, wind_gusts_10m: 41 },
-    hourly: { time, temperature_2m: time.map((_, i) => 2 + 5 * wave(i) - i / 40), precipitation: rain,
+    current: { time: Math.floor(nowMs / 900000) * 900, temperature_2m: 4.3 + shift, apparent_temperature: -0.4, relative_humidity_2m: 87, is_day: 1, weather_code: 2, wind_speed_10m: 18.2, wind_direction_10m: 230, wind_gusts_10m: 41 },
+    hourly: { time, temperature_2m: time.map((_, i) => shift + 2 + 5 * wave(i) - i / 40), precipitation: rain,
       precipitation_probability: rain.map((r, i) => (r > 1 ? 100 : r > 0 ? 65 : (i * 7) % 30)), weather_code: code, is_day: isDay,
       wind_speed_10m: wind, wind_direction_10m: time.map((_, i) => (200 + i * 3) % 360), wind_gusts_10m: wind.map((w) => w * 2.4 + 5) },
     daily: { sunrise: time.filter((_, i) => i % 24 === 0).map((t) => t + 8.2 * 3600), sunset: time.filter((_, i) => i % 24 === 0).map((t) => t + 16.6 * 3600) },
