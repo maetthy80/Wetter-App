@@ -31,10 +31,11 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
+  await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
   await page.route('https://api.brightsky.dev/radar**', answer('radar'));
   await page.route('https://api.rainviewer.com/**', answer('rvIndex'));
@@ -227,17 +228,19 @@ const tests = {
     await p.sees('.days li:first-child', '25.12.');
     p.t += 180000; await p.clock.runFor(180000);
     await p.sees('.days li:first-child', '26.12.');
-    assert.equal(await p.locator('.days li').count(), 7);
-    assert.match(await p.text('.days li:first-child'), /Heute/);
+    assert.equal(await p.locator('.days li').count(), 14);
+    assert.match(await p.locator('.days li').first().innerText(), /Heute/);
     await p.done();
   },
 
-  async 'Stundenliste: 24 Zeilen, springt zu jetzt, Zurück funktioniert'(b, url) {
+  async 'Stundenliste: 24 Zeilen, beginnt bei jetzt, Zurück funktioniert'(b, url) {
     const p = await open(b, url);
     await p.locator('.days a').first().click();
     await p.sees('.is-now', '15:00');
-    assert.equal(await p.locator('.hours tbody tr').count(), 24);
-    assert.ok(await p.locator('.is-now').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top > 100 && r.bottom < innerHeight / 2; }), 'jetzt-Zeile ist oben sichtbar');
+    assert.equal(await p.locator('.hour').count(), 9); assert.match(await p.locator('.hour').first().getAttribute('class'), /is-now/);
+    assert.ok(await p.locator('.is-now').evaluate((e) => e.getBoundingClientRect().bottom < innerHeight), 'jetzt-Zeile ist ohne Wischen sichtbar');
+    await p.click('[data-act=past]'); assert.equal(await p.locator('.hour').count(), 24); await p.sees('.hour', '00:00');
+    await p.click('[data-act=past]'); assert.equal(await p.locator('.hour').count(), 9);
     await p.locator('.day-head a').last().click(); await p.sees('.day-head', 'Samstag, 26. Dezember');
     assert.equal(await p.locator('.is-now').count(), 0);
     await p.goBack(); await p.waitForSelector('#view-home:not([hidden])');
@@ -326,10 +329,11 @@ const tests = {
     assert.equal(asked.dwd, 0, 'Automatisch fragt den DWD nur bei Ausfall');
     await p.selectOption('#source-home', 'dwd');
     await p.sees('.now', '21°'); await p.sees('.now', 'Bedeckt'); await p.sees('.source', 'Kassel-Calden, 277 m hoch, 7 km entfernt');
-    assert.equal(await p.locator('.days li').count(), 7);
+    assert.equal(await p.locator('.days li').count(), 14);
     assert.match(asked.url, /lat=51.41&lon=9.38/, 'fragt mit der gewählten Station');
     await p.click('.days a'); await p.sees('#view-day', 'Deutscher Wetterdienst');
-    assert.equal(await p.locator('.hours tbody tr').count(), 24);
+    await p.click('[data-act=past]'); assert.equal(await p.locator('.hour').count(), 24);
+    await p.click('.is-now'); await p.sees('.more-row', 'Wolken'); assert.ok(!(await p.text('.more-row')).includes('Gefühlt'), 'der DWD kennt keine gefühlte Temperatur'); await p.click('.is-now');
     assert.match((await p.text('.is-now')).replace(/\s+/g, ' '), /15:00 jetzt 21° 20% 0,2 33 55/);
     await p.selectOption('#source-day', 'om'); await p.sees('#view-day', 'Quelle: Open-Meteo.com');
     await p.selectOption('#source-day', 'dwd'); await p.sees('#view-day', 'Deutscher Wetterdienst');
@@ -356,11 +360,12 @@ const tests = {
   },
 
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
-    await Promise.all([320, 360].map(async (width) => {
+    await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/radar', '#/wind', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
-        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${h}`);
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
+        assert.ok(wide <= width, `${width}px ${h}: ${wide}`);
       }
       await p.done();
     }));
@@ -399,7 +404,7 @@ const tests = {
       await p.sees('.source', `Angezeigt: ${text}`); assert.equal(await temp(), t, key); assert.equal(await p.inputValue('#source-home'), key);
     }
     await p.sees('.source', 'Bei einem Ausfall springt der DWD ein');
-    // Reicht ein Modell keine 7 Tage und kennt kein Regenrisiko, fehlen nur diese Angaben
+    // Reicht ein Modell keine 14 Tage und kennt kein Regenrisiko, fehlen nur diese Angaben
     p.m.forecast = (u) => { const j = H.forecast(NOW, 'Europe/Berlin', u); j.hourly.precipitation_probability = j.hourly.precipitation_probability.map(() => null); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i < 110 ? v : null)); return { json: j }; };
     await p.later(2 * 3600000); await p.selectOption('#source-home', 'gfs'); await p.waitForFunction(() => document.querySelectorAll('.days li').length === 4);
     await p.sees('.days', '– %');
@@ -411,6 +416,69 @@ const tests = {
     await p.click('[data-what=ukmo]'); await p.sees('.now', 'geladen gerade eben'); assert.equal(await temp(), '24°');
     await p.reload(); await p.sees('.source', 'Angezeigt: Modell UKMO');
     await p.click('.days a'); await p.sees('#view-day', 'Open-Meteo.com, Modell UKMO.');
+    await p.done();
+  },
+
+  async 'Stunde antippen zeigt mehr, bleibt beim Aktualisieren offen'(b, url) {
+    const p = await open(b, url, { hash: '#/tag/2026-12-25' });
+    await p.sees('.is-now', '15:00'); await p.locator('.is-now .t').tap();
+    const text = (await p.text('.more-row')).replace(/\s+/g, ' ');
+    assert.match(text, /Gefühlt \S+° UV-Wert 1 niedrig Sonne 25 Min\. Wolken 64 % Modelle/);
+    assert.equal(await p.getAttribute('.is-now button', 'aria-expanded'), 'true');
+    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); j.hourly.cloud_cover = j.hourly.cloud_cover.map(() => 71); return { json: j }; };
+    await p.later(25 * 60000); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.sees('.more-row', '71 %');
+    await p.locator('.is-now button').focus(); await p.keyboard.press('Enter'); assert.equal(await p.locator('.more-row').count(), 0);
+    assert.ok(await p.evaluate(() => document.activeElement.closest('.is-now')), 'Fokus bleibt auf der Stunde');
+    // Ältere gespeicherte Antwort ohne die neuen Felder
+    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); for (const k of ['apparent_temperature', 'uv_index', 'sunshine_duration', 'cloud_cover']) delete j.hourly[k]; return { json: j }; };
+    p.m.accuracy = () => 'offline'; await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('accuracy:')) localStorage.removeItem(k); });
+    await p.later(25 * 60000); await p.reload(); await p.click('.is-now'); await p.sees('.more-row', 'keine weiteren Angaben');
+    await p.done();
+  },
+
+  async 'Tageskurve: jetzt markiert, Wischen zeigt andere Stunden'(b, url) {
+    const p = await open(b, url, { hash: '#/tag/2026-12-25' });
+    await p.sees('.c-read', '15:00');
+    const box = await p.locator('#day-chart').boundingBox();
+    const cdp = await p.context().newCDPSession(p);
+    const touch = (type, f) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + box.width * f, y: box.y + box.height / 2 }] });
+    await touch('touchStart', 0.3); const seen = [await p.text('.c-read b')];
+    for (const f of [0.4, 0.5, 0.6, 0.7, 0.8]) { await touch('touchMove', f); await p.waitForTimeout(40); seen.push(await p.text('.c-read b')); }
+    await touch('touchEnd');
+    assert.ok(await p.locator('.chart text').evaluateAll((l) => l.every((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('svg').getBoundingClientRect()]; return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })), 'Beschriftung abgeschnitten');
+    assert.equal(new Set(seen).size, 6, seen.join(' ')); assert.deepEqual([...seen].sort(), seen);
+    const hour = seen.at(-1); // die Kurve zeigt dieselben Werte wie die Liste
+    const row = await p.locator('.hour', { hasText: hour }).locator('.t').innerText();
+    assert.ok((await p.text('.c-read')).includes(row), `${await p.text('.c-read')} / ${row}`);
+    p.m.forecast = (u) => { const j = H.forecast(p.t, 'Europe/Berlin', u); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i === 5 ? null : v)); j.hourly.precipitation.fill(0); return { json: j }; };
+    await p.later(25 * 60000); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.sees('.chart', 'Regen: keiner erwartet').catch(async () => assert.match(await p.locator('#day-chart').textContent(), /keiner erwartet/));
+    assert.ok(!(await p.locator('.chart').innerHTML()).includes('NaN'));
+    await p.done();
+  },
+
+  async 'Zweite Woche: nur Tagesabschnitte, keine Stunden'(b, url) {
+    const p = await open(b, url);
+    assert.equal(await p.locator('.days').count(), 2); assert.equal(await p.locator('.days >> nth=0 >> li').count(), 7);
+    await p.sees('#view-home', 'Danach nur grober Trend, ohne Stundenwerte');
+    await p.locator('.days').nth(1).locator('a').first().click(); await p.sees('.day-head', '1. Januar');
+    assert.deepEqual((await p.locator('.parts tbody th').allInnerTexts()).map((x) => x.split(/\s/)[0]), ['Nacht', 'Vormittag', 'Nachmittag', 'Abend']);
+    assert.equal(await p.locator('.hour, .chart').count(), 0); await p.sees('.acc', 'lässt sich so weit voraus kaum sagen');
+    await p.locator('.day-head a').first().click(); await p.sees('.day-head', '31. Dezember'); assert.equal(await p.locator('.hour').count(), 24);
+    await p.done();
+  },
+
+  async 'Vorhersagegenauigkeit: Einstufung, Ausfall und Alter'(b, url) {
+    let asked = 0;
+    const p = await open(b, url, { mocks: { accuracy: (u) => { asked++; return { json: H.accuracy(NOW, 'Europe/Berlin', u) }; } } });
+    await p.waitForSelector('.days .dots');
+    const levels = await p.locator('.days .dots').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label').split(' ').pop()));
+    assert.equal(levels.length, 14); assert.equal(levels[0], 'hoch'); assert.equal(levels.at(-1), 'gering');
+    await p.click('.days a'); await p.sees('.acc', 'Vorhersagegenauigkeit: hoch'); await p.sees('.acc', '2 von 5 Modellen erwarten Regen'); await p.sees('.acc', '8 von 10 Mal höchstens 1°');
+    await p.click('.back'); await p.later(3600000); await p.reload(); await p.waitForSelector('.days .dots'); assert.equal(asked, 1, 'höchstens alle 3 Stunden fragen');
+    p.m.accuracy = () => ({ status: 429 }); await p.later(4 * 3600000); await p.reload(); await p.waitForSelector('.days .dots');
+    await p.later(9 * 3600000); await p.reload(); await p.waitForSelector('.days'); await p.waitForTimeout(300);
+    assert.equal(await p.locator('.days .dots').count(), 0, 'alter Vergleich wird nicht mehr gezeigt');
+    await p.click('.days a'); await p.sees('#view-day', 'gerade unbekannt'); assert.ok(await p.locator('.hour').count(), 'Vorhersage bleibt');
     await p.done();
   },
 

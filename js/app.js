@@ -1,5 +1,7 @@
 import { alertState, alertsUrl, parseAlerts } from './alerts.js';
-import { MODELS, buildDays, currentWeather, forecastUrl, hourAt, parseForecast } from './forecast.js';
+import { COMPARED, LEVEL_TEXT, accuracyUrl, dayAccuracy, parseAccuracy, rangeAt } from './accuracy.js';
+import { chartHtml, hourAtX } from './day-chart.js';
+import { DAYS_SHOWN, HOURLY_DAYS, MODELS, buildDays, currentWeather, dayParts, forecastUrl, hourAt, parseForecast } from './forecast.js';
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
 import { groupPlaces, placeArea } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
@@ -8,7 +10,7 @@ import { RadarView } from './radar-view.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, time, tzShort } from './time.js';
-import { icon, weatherText, windArrow, windFrom } from './weather.js';
+import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
 
@@ -37,7 +39,7 @@ function savePlaces() {
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.map(placeKey));
   for (const k of storedKeys()) {
-    const m = /^(forecast|dwd|model-\w+|station|alerts):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -61,6 +63,7 @@ const onChange = (place) => {
 };
 const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
 const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
+const accuracy = new Service({ name: 'accuracy', url: accuracyUrl, parse: parseAccuracy, maxAge: 3 * 3600, onChange }); // Vergleich der Modelle
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
@@ -108,6 +111,7 @@ function refresh(force = false) {
     });
   }
   alerts.load(p, force);
+  if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(windArea(p), force);
 }
@@ -199,8 +203,6 @@ function route() {
 let depth = 0; // Schritte innerhalb der App, sonst würde "Zurück" die App verlassen
 let homeScroll = 0;
 let lastRoute = null;
-let scrollToNow = false; // Tagesansicht soll einmal zur aktuellen Stunde springen
-let routing = false;
 
 function go(hash, replace = false) {
   if (replace) { history.replaceState(history.state, '', hash); onRoute(); } else location.hash = hash;
@@ -220,14 +222,12 @@ function onRoute() {
   const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
   if (r.view !== 'radar') radarView?.stop();
   if (r.view !== 'wind') windView?.stop();
-  scrollToNow = r.view === 'day' && changed;
+  if (changed) { chartHour = null; showPast = false; openHours.clear(); }
   lastRoute = r;
-  routing = true;
   render();
-  routing = false;
   if (changed) {
     if (r.view === 'home') scrollTo(0, homeScroll);
-    else if (!(r.view === 'day' && scrollDayToNow())) scrollTo(0, 0);
+    else scrollTo(0, 0);
     $('main').focus({ preventScroll: true });
   }
   refresh();
@@ -384,20 +384,74 @@ function renderHome(p) {
       const lo = Math.min(...days.map((d) => d.min ?? Infinity));
       const span = Math.max(1, Math.max(...days.map((d) => d.max ?? -Infinity)) - lo);
       const today = dayKey(now, e.data.tz);
-      html += `<section aria-label="7-Tage-Übersicht"><h2>${days.length === 7 ? '7 Tage' : `${days.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${days.map((d) => `
+      const acc = accuracyData(p, now);
+      const levels = days.map((d, i) => optional(() => dayAccuracy(acc, d.key, i)) || null);
+      const row = (d, i) => `
         <li><a href="#/tag/${d.key}">
           <span class="d-name"><strong>${dayName(d.key, today)}</strong><small>${dayDate(d.key)}</small></span>
           ${icon(d.code, true)}
           <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small></span>
           <span class="d-min">${int(d.min)}°</span>
-          <span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>
-          <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`).join('')}</ul></section>`;
+          <span><span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>${levels[i] ? dots(levels[i].level) : ''}</span>
+          <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`;
+      const near = days.slice(0, HOURLY_DAYS).map(row);
+      const far = days.slice(HOURLY_DAYS).map((d, i) => row(d, i + HOURLY_DAYS));
+      html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
+        ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
+        ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
+        ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
     html += tzNote(p, now);
   }
   html += picked; // ohne Vorhersage bleibt die Auswahl trotzdem erreichbar
   html += optional(() => skyHtml(p, tzOf(p), dayKey(now, tzOf(p)), now)); // braucht kein Netz
   setHtml($('view-home'), html + SOURCES);
+}
+
+// ---------- Vorhersagegenauigkeit ----------
+const dots = (level) => `<span class="dots" role="img" aria-label="Vorhersagegenauigkeit ${LEVEL_TEXT[level]}">${[1, 2, 3].map((n) => `<i${n <= level ? ' class="on"' : ''}></i>`).join('')}</span>`;
+/** Vergleich der Modelle, höchstens 12 Stunden alt. Sonst lieber keine Angabe. */
+function accuracyData(p, now) { const e = accuracy.get(p); return e?.data && now - e.at < 12 * 3600 ? e.data : null; }
+const about = (v) => { const r = Math.round(v * 2) / 2; return `${Number.isInteger(r) ? r : nf1.format(r)}°`; };
+
+function accuracyHtml(p, key, day, now) {
+  const a = dayAccuracy(accuracyData(p, now), key, day);
+  if (!a) {
+    const e = accuracy.get(p);
+    return `<p class="stand">Vorhersagegenauigkeit: ${e?.loading ? 'wird geladen …' : 'gerade unbekannt, der Vergleich der Modelle fehlt.'}</p>`;
+  }
+  const same = Math.round(a.lo) === Math.round(a.hi);
+  const rain = day >= HOURLY_DAYS ? 'Ob es an diesem Tag regnet, lässt sich so weit voraus kaum sagen.'
+    : a.ofWet < 2 ? '' : a.wet === 0 ? 'Kein Modell erwartet nennenswerten Regen.'
+      : `${a.wet === a.ofWet ? `Alle ${a.ofWet} Modelle erwarten` : `${a.wet} von ${a.ofWet} Modellen ${a.wet === 1 ? 'erwartet' : 'erwarten'}`} Regen (ab 1 mm).`;
+  return `<section class="card acc" aria-label="Vorhersagegenauigkeit"><p><strong>Vorhersagegenauigkeit: ${LEVEL_TEXT[a.level]}</strong> ${dots(a.level)}</p>
+    <p>Höchstwert laut ${a.n} Modellen ${same ? `${int(a.lo)}°` : `${int(a.lo)}° bis ${int(a.hi)}°`}. ${rain}</p>
+    <p class="stand">In ähnlichen Fällen lag der Höchstwert 8 von 10 Mal höchstens ${about(a.error)} daneben.</p></section>`;
+}
+
+// ---------- Tagesansicht ----------
+const openHours = new Set(); // aufgeklappte Stunden
+let showPast = false;
+let chartHour = null; // in der Kurve angetippte Stunde
+
+/** Zusatzangaben zu einer Stunde */
+function hourMore(h, range) {
+  const cells = [
+    ['Gefühlt', h.feels === null ? null : `${int(h.feels)}°`],
+    ['UV-Wert', h.uv === null ? null : `${int(h.uv)} <small>${uvText(h.uv)}</small>`],
+    ['Sonne', h.sun === null ? null : `${int(h.sun)} Min.`],
+    ['Wolken', h.cloud === null ? null : `${int(h.cloud)} %`],
+    ['Modelle', !range ? null : Math.round(range.lo) === Math.round(range.hi) ? `${int(range.lo)}°` : `${int(range.lo)}° bis ${int(range.hi)}°`],
+  ].filter(([, v]) => v !== null);
+  return cells.length ? `<dl>${cells.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : 'Diese Quelle liefert keine weiteren Angaben.';
+}
+
+/** Zweite Woche: vier Tagesabschnitte statt Stunden */
+function partsHtml(d, tz) {
+  return `<table class="hours parts"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter</span></th><th scope="col">Min.</th><th scope="col">Max.</th><th scope="col" class="grp">Risiko</th><th scope="col">mm</th><th scope="col" class="grp">Böen</th></tr></thead><tbody>${
+    dayParts(d.hours, tz).map((x) => `<tr class="${rainClass(x.mm)}"><th scope="row">${x.name}<small>${x.from}–${x.to} Uhr</small></th><td class="ic">${icon(x.code, x.isDay)}</td>
+      <td class="w">${int(x.min)}°</td><td class="t">${int(x.max)}°</td><td class="grp p">${x.prob === null ? '–' : `${int(x.prob)}<i>%</i>`}</td><td class="m">${mm(x.mm)}</td><td class="grp g${gustClass(x.gust)}">${int(x.gust)}</td></tr>`).join('')}</tbody></table>
+    <p class="stand">So weit voraus gibt es nur einen groben Trend. Deshalb zeigt die App hier keine einzelnen Stunden. Böen in km/h.</p>`;
 }
 
 const rainClass = (v) => (v === null || v < 0.1 ? '' : v < 1 ? ' r1' : v < 4 ? ' r2' : ' r3');
@@ -420,39 +474,40 @@ function renderDay(p, key) {
       const labels = d.hours.map((h) => time(h.t, tz));
       const nav = (to, dir, label) => (to ? `<a class="round" href="#/tag/${to.key}" data-act="day" aria-label="${label}: ${dayDateLong(to.key)}">${dir}</a>` : '<span class="round" aria-hidden="true"></span>');
       const rel = dayName(d.key, today, true);
+      const data = accuracyData(p, now);
+      const range = (t) => rangeAt(data, t);
+      const weekTwo = i >= HOURLY_DAYS;
+      const past = d.hours.filter((h) => h.t + 3600 <= now);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
-        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>${sourceHtml('day', p)}
+        <p class="day-sum">${int(d.min)}° bis ${int(d.max)}° · ${mm(d.mm)} mm Regen · Böen bis ${int(d.gust)} km/h<br>${optional(() => sunText(sunTimes(p, tz, d.key), tz))}</p>`;
+      if (weekTwo) html += partsHtml(d, tz);
+      else {
+        html += `${optional(() => chartHtml(d.hours, { tz, now, picked: chartHour, range }))}
         <table class="hours"><thead>
           <tr><th scope="col" rowspan="2">Uhr</th><th scope="col" rowspan="2"><span class="sr">Wetter</span></th><th scope="col" rowspan="2">Temp.</th>
             <th scope="colgroup" colspan="2" class="grp">Regen</th><th scope="colgroup" colspan="2" class="grp">Wind km/h</th></tr>
           <tr><th scope="col" class="grp">Risiko</th><th scope="col">mm</th><th scope="col" class="grp">Mittel</th><th scope="col">Böen</th></tr></thead><tbody>${
-        d.hours.map((h, n) => {
-          const twice = labels.indexOf(labels[n]) !== labels.lastIndexOf(labels[n]);
-          const isNow = cur && h.t === cur.t;
-          return `<tr class="${isNow ? 'is-now' : h.t < now ? 'past' : ''}${rainClass(h.mm)}"${isNow ? ' aria-current="time"' : ''}>
-            <th scope="row">${labels[n]}${twice ? `<small>${esc(tzShort(h.t, tz))}</small>` : ''}${isNow ? '<small>jetzt</small>' : ''}</th>
+          past.length ? `<tr class="fold"><td colspan="7"><button type="button" class="link" data-act="past" aria-expanded="${showPast}">${showPast ? 'Vergangene Stunden ausblenden' : past.length === 1 ? 'Vergangene Stunde anzeigen' : `${past.length} vergangene Stunden anzeigen`}</button></td></tr>` : ''}${
+          d.hours.map((h, n) => {
+            if (!showPast && h.t + 3600 <= now) return '';
+            const twice = labels.indexOf(labels[n]) !== labels.lastIndexOf(labels[n]);
+            const isNow = cur && h.t === cur.t;
+            const open = openHours.has(h.t);
+            return `<tr class="hour ${isNow ? 'is-now' : h.t < now ? 'past' : ''}${rainClass(h.mm)}${open ? ' open' : ''}"${isNow ? ' aria-current="time"' : ''} data-act="hour" data-t="${h.t}">
+            <th scope="row"><button type="button" aria-expanded="${open}" aria-label="${labels[n]} Uhr, mehr Angaben">${labels[n]}</button>${twice ? `<small>${esc(tzShort(h.t, tz))}</small>` : ''}${isNow ? '<small>jetzt</small>' : ''}</th>
             <td class="ic">${icon(h.code, h.isDay)}</td><td class="t">${int(h.temp)}°</td>
             <td class="grp p">${h.prob === null ? '–' : `${int(h.prob)}<i>%</i>`}</td><td class="m">${mm(h.mm)}</td>
-            <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>`;
-        }).join('')}</tbody></table>
-        <p class="stand">Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur und Wind zu Beginn, Regen, Böen und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>
+            <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>${
+            open ? `<tr class="more-row"><td colspan="7">${hourMore(h, range(h.t))}</td></tr>` : ''}`;
+          }).join('')}</tbody></table>
+        <p class="stand">Stunde antippen für gefühlte Temperatur, UV-Wert, Sonne und Wolken. Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur, Wind, UV-Wert und Wolken zu Beginn, Regen, Böen, Sonne und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>`;
+      }
+      html += `${optional(() => accuracyHtml(p, d.key, i, now))}${sourceHtml('day', p)}
         <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${used === 'dwd' ? '' : `, ${SOURCES_LIST[used].text}.`} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}${optional(() => skyHtml(p, tz, d.key, d.key === today ? now : null))}`;
     }
   } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);
-  if (scrollToNow && !routing) scrollDayToNow(); // Daten kamen erst nach dem Öffnen
-}
-
-function scrollDayToNow() {
-  const table = $('view-day').querySelector('table');
-  if (!table || !scrollToNow) return false;
-  scrollToNow = false;
-  const row = table.querySelector('.is-now');
-  if (!row || row.rowIndex < 7) return false;
-  const top = row.getBoundingClientRect().top + scrollY - $('top').offsetHeight - table.tHead.offsetHeight - 2.2 * row.offsetHeight;
-  scrollTo(0, top);
-  return true;
 }
 
 // ---------- Orte: Suche, GPS, Liste ----------
@@ -590,6 +645,13 @@ document.addEventListener('click', (ev) => {
   if (act === 'back') goBack();
   if (act === 'retry') ({ alerts, dwd, ...models }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href'), true); } // Tageswechsel ohne neuen Verlaufseintrag
+  if (act === 'hour') {
+    const t = Number(el.dataset.t);
+    if (!openHours.delete(t)) openHours.add(t);
+    render();
+    document.querySelector(`[data-t="${t}"] button`)?.focus({ preventScroll: true });
+  }
+  if (act === 'past') { showPast = !showPast; render(); document.querySelector('[data-act=past]')?.focus({ preventScroll: true }); }
   if (act === 'gps') useGps();
   if (act === 'add') {
     const place = search.results[Number(el.dataset.i)];
@@ -616,6 +678,25 @@ document.addEventListener('click', (ev) => {
     }
   }
 });
+/** Kurve: Finger oder Maus wählt die Stunde, die Werte stehen darüber */
+function pickHour(ev) {
+  const svg = ev.target.closest?.('#day-chart');
+  const { day } = route();
+  if (!svg || !day) return;
+  const { data } = shown(active()).e;
+  const d = buildDays(data, nowSec()).find((x) => x.key === day);
+  const box = svg.getBoundingClientRect();
+  const h = d && hourAtX(d.hours, (ev.clientX - box.left) / box.width);
+  if (!h || h.t === chartHour) return;
+  chartHour = h.t;
+  // Nur Linie und Werte tauschen: Würde die Kurve ersetzt, bräche das Wischen mit dem Finger ab
+  const now = nowSec();
+  const fresh = document.createElement('template');
+  fresh.innerHTML = chartHtml(d.hours, { tz: data.tz, now, picked: chartHour, range: (t) => rangeAt(accuracyData(active(), now), t) });
+  for (const sel of ['.c-read', '.c-cross']) document.querySelector(`.chart ${sel}`).replaceWith(fresh.content.querySelector(sel));
+}
+document.addEventListener('pointerdown', pickHour);
+document.addEventListener('pointermove', pickHour);
 document.addEventListener('toggle', (ev) => {
   const id = ev.target.dataset?.alert;
   if (id) { if (ev.target.open) openAlerts.add(id); else openAlerts.delete(id); }
@@ -632,7 +713,7 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p)]);
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p)]);
   onRoute();
   followGps();
 })();

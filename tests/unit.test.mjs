@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
-import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
+import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccuracy, rangeAt } from '../js/accuracy.js';
+import { chartHtml, hourAtX } from '../js/day-chart.js';
+import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, heading, neighbours, parseWind, windArea, windGrid, windUrl } from '../js/wind-data.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
@@ -16,7 +18,7 @@ import { Tween, estimateMotion, smoothInTime } from '../js/radar-motion.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
 /** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
-function fakeForecast(startIso, tz, n = 192) {
+function fakeForecast(startIso, tz, n = 384) {
   const t = Array.from({ length: n }, (_, i) => sec(startIso) + i * 3600);
   const idx = t.map((_, i) => i);
   return {
@@ -58,7 +60,7 @@ test('Tageswechsel: um Mitternacht rückt "heute" weiter', () => {
   assert.equal(before[0].key, '2026-12-25');
   assert.equal(after[0].key, '2026-12-26');
   for (const days of [before, after]) {
-    assert.equal(days.length, 7);
+    assert.equal(days.length, 14);
     assert.ok(days.every((d, i) => i === 0 || d.hours.length >= 23));
     assert.equal(time(days[0].hours[0].t, 'Europe/Berlin'), '00:00');
     assert.equal(time(days[0].hours.at(-1).t, 'Europe/Berlin'), '23:00');
@@ -73,7 +75,7 @@ test('Zeitumstellung: 23 und 25 Stunden', () => {
   assert.deepEqual(autumn.slice(0, 3).map((d) => d.hours.length), [24, 25, 24]);
   const two = autumn[1].hours.filter((h) => time(h.t, 'Europe/Berlin') === '02:00');
   assert.deepEqual(two.map((h) => tzShort(h.t, 'Europe/Berlin')), ['MESZ', 'MEZ']);
-  assert.equal(autumn.length, 7);
+  assert.equal(autumn.length, 14);
 });
 
 test('Regen und Böen gelten für die Stunde ab der Zeile, Temperatur zum Beginn', () => {
@@ -344,7 +346,7 @@ test('DWD-Vorhersage: gleiche Stundenlogik wie Open-Meteo', () => {
   assert.throws(() => parseDwd({ weather: [] }, BITBURG, 'Europe/Berlin'));
   assert.throws(() => parseDwd({ ...json, sources: [] }, BITBURG, 'Europe/Berlin'));
   const q = new URL(dwdUrl(BITBURG, sec('2026-12-25T23:30:00Z'), 'Europe/Berlin')).searchParams; // dort schon der 26.
-  assert.deepEqual([q.get('date'), q.get('last_date')], ['2026-12-25T23:00:00.000Z', '2027-01-02T00:00:00.000Z']);
+  assert.deepEqual([q.get('date'), q.get('last_date')], ['2026-12-25T23:00:00.000Z', '2027-01-09T00:00:00.000Z']);
 });
 
 test('DWD-Symbole: unsicherer Regen zeigt die Bewölkung', () => {
@@ -413,4 +415,63 @@ test('Radaranimation: 10-Minuten-Bilder erlauben die doppelte Verschiebung', () 
   const blob = (cx) => { const v = new Uint16Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.hypot(x - cx, y - 100); if (d < 30) v[y * w + x] = 300 - d * 8 + ((x - cx) % 7) * 9; } return v; };
   const f = estimateMotion(blob(90), blob(106), w, h, 600);
   assert.ok(Math.abs(f.vx[12 * 25 + 11] - 16) < 3, String(f.vx[12 * 25 + 11]));
+});
+
+test('Zweite Woche: vier Abschnitte, auch bei Zeitumstellung', () => {
+  const tz = 'Europe/Berlin';
+  const days = buildDays(parseForecast(fakeForecast('2027-03-26T23:00:00Z', tz)), sec('2027-03-27T12:00:00Z'));
+  const [night, morning] = dayParts(days[1].hours, tz); // 28.3.: 2 Uhr fällt aus
+  assert.deepEqual([night.name, night.min, night.max, morning.min, morning.max], ['Nacht', 24, 28, 29, 34]);
+  assert.equal(night.mm.toFixed(1), (2.5 + 2.6 + 2.7 + 2.8 + 2.9).toFixed(1));
+  const empty = dayParts([], tz);
+  assert.deepEqual([empty[0].code, empty[0].mm, empty[0].max], [null, null, null]);
+});
+
+test('Stundenangaben: Sonne gilt für die Stunde ab der Zeile, fehlende Felder sind null', () => {
+  const j = fakeForecast('2026-12-24T23:00:00Z', 'Europe/Berlin');
+  assert.deepEqual([parseForecast(j).hours[3].feels, parseForecast(j).hours[3].sun], [null, null]);
+  Object.assign(j.hourly, { apparent_temperature: j.hourly.temperature_2m, uv_index: j.hourly.temperature_2m, cloud_cover: j.hourly.temperature_2m, sunshine_duration: j.hourly.temperature_2m.map((v) => v * 60) });
+  const h = parseForecast(j).hours[3];
+  assert.deepEqual([h.feels, h.uv, h.cloud, h.sun], [3, 3, 3, 4]);
+});
+
+function fakeModels(fn, n = 72) {
+  const time = Array.from({ length: n }, (_, i) => sec('2026-12-24T23:00:00Z') + i * 3600);
+  const hourly = { time };
+  Object.keys(COMPARED).forEach((m, k) => { hourly[`temperature_2m_${m}`] = time.map((_, i) => fn(k, i)); hourly[`precipitation_${m}`] = time.map(() => (k < 2 ? 0.1 : 0)); });
+  return { timezone: 'Europe/Berlin', hourly };
+}
+test('Vorhersagegenauigkeit: einige Modelle hoch, weit voraus oder uneinig geringer', () => {
+  assert.match(accuracyUrl({ lat: 50, lon: 8 }), /models=ecmwf_ifs%2Cukmo_seamless/);
+  const same = parseAccuracy(fakeModels((k, i) => i % 24));
+  const a = dayAccuracy(same, '2026-12-25', 0);
+  assert.deepEqual([a.level, a.lo, a.hi, a.n, a.wet, a.ofWet], [3, 23, 23, 5, 2, 5]);
+  assert.equal(dayAccuracy(same, '2026-12-25', 13).level, 2);
+  const apart = parseAccuracy(fakeModels((k, i) => (i % 24) + k * 3));
+  assert.equal(dayAccuracy(apart, '2026-12-25', 0).level, 1);
+  assert.deepEqual(rangeAt(apart, sec('2026-12-25T00:00:00Z')), { lo: 1, hi: 13, n: 5 });
+  assert.ok(errorOf(1, 0) < errorOf(1, 1) && errorOf(1, 1) < errorOf(9, 1)); assert.deepEqual([2.5, 2.6, 4.1].map(levelOfError), [3, 2, 1]);
+});
+
+test('Vorhersagegenauigkeit: zu wenige Modelle ergeben keine Angabe', () => {
+  assert.throws(() => parseAccuracy(fakeModels((k, i) => (k ? null : i))));
+  assert.throws(() => parseAccuracy({ error: true }));
+  const short = parseAccuracy(fakeModels((k, i) => (k && i >= 30 ? null : i)));
+  assert.equal(dayAccuracy(short, '2026-12-26', 1), null);
+  assert.equal(dayAccuracy(short, '2027-01-05', 11), null);
+  assert.equal(dayAccuracy(null, '2026-12-25', 0), null);
+});
+
+test('Tageskurve: 23 bis 25 Stunden, Lücken, konstante Werte', () => {
+  const tz = 'Europe/Berlin';
+  for (const [start, now, n] of [['2027-03-26T23:00:00Z', '2027-03-27T12:00:00Z', 23], ['2026-10-23T22:00:00Z', '2026-10-24T12:00:00Z', 25]]) {
+    const d = buildDays(parseForecast(fakeForecast(start, tz)), sec(now))[1];
+    const svg = chartHtml(d.hours, { tz, now: sec(now), picked: null });
+    assert.equal(svg.match(/class="c-rain"/g).length, n);
+    assert.ok(!/NaN|undefined|Infinity/.test(svg));
+    assert.equal(hourAtX(d.hours, 0).t, d.hours[0].t); assert.equal(hourAtX(d.hours, 1).t, d.hours[n - 1].t);
+  }
+  const flat = Array.from({ length: 24 }, (_, i) => ({ t: sec('2026-12-24T23:00:00Z') + i * 3600, temp: i === 4 ? null : 5, mm: null, prob: null, wind: null, gust: null }));
+  assert.ok(!/NaN|undefined|Infinity|null/.test(chartHtml(flat, { tz, now: 0, picked: null })));
+  assert.equal(chartHtml(flat.map((h) => ({ ...h, temp: null })), { tz, now: 0, picked: null }), '');
 });

@@ -9,7 +9,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Installierbar auf iPhone und Android, heller und dunkler Modus
 
 ## Funktionen V1
-1. Aktuelles Wetter und 7-Tage-Übersicht
+1. Aktuelles Wetter und 14-Tage-Übersicht (Wunsch vom 25.12.2026), die zweite Woche nur in vier Tagesabschnitten statt Stunden
 2. **WICHTIGSTE ANSICHT:** Tag antippen, dann alle Stunden als gut lesbare Liste: Uhrzeit, Symbol,
    Temperatur, Regenwahrscheinlichkeit, Regenmenge, Wind und Böen
 3. Regenradar auf Karte mit Zeitregler: letzte Stunde bis +2 Stunden
@@ -19,6 +19,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 5. Ortssuche, Standort per GPS, mehrere gespeicherte Orte (nur lokal auf dem Gerät)
 6. Sonne und Mond (Wunsch vom 25.12.2026): Auf- und Untergang, Sonnenstand, Mondphase
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
+8. Tageskurve über der Stundenliste, Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
@@ -68,4 +69,11 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.
 - Orte sind nach Land und Region gegliedert (`js/places.js`). Alte Einträge haben nur den Text `region`; Land und
   Region werden daraus gelesen, damit Favoriten erhalten bleiben.
+- Tagesansicht: Vergangene Stunden sind eingeklappt, damit die Liste trotz Kurve bei „jetzt“ beginnt. Offene Stunden merkt sich
+  `openHours`, weil die Ansicht jede Minute neu gezeichnet wird. Beim Wischen in der Kurve nur Linie und Werte tauschen (`pickHour`).
+- Vorhersagegenauigkeit (`js/accuracy.js`): Streuung der Höchstwerte aus fünf Modellen, ein Abruf je Ort alle 3 Stunden, bei Ausfall
+  „unbekannt“. Formel geeicht am 25.12.2026 (53 Stationen in Deutschland, 28 in Australien, 23 Vorhersagen von September bis Dezember
+  2026, ECMWF gegen Messwerte): 81 bzw. 78 % der Fälle lagen innerhalb der Angabe, Ziel 80 %. Sommer in Deutschland ist nicht geprüft.
+  Regen ab Tag 8 kaum vorhersagbar: erwartete kein Modell Regen, regnete es an 19 bis 27 % der Tage trotzdem.
+- Breite im Browsertest gegen die echte Breite prüfen, `innerWidth` wächst mobil beim Überlaufen mit.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).

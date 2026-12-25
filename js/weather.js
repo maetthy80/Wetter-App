@@ -55,6 +55,9 @@ export function icon(code, isDay = true, cls = '') {
   return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}">${body}</svg>`;
 }
 
+/** UV-Index in Worten, Stufen der Weltgesundheitsorganisation */
+export const uvText = (v) => { const n = Math.round(v); return n < 3 ? 'niedrig' : n < 6 ? 'mäßig' : n < 8 ? 'hoch' : n < 11 ? 'sehr hoch' : 'extrem'; };
+
 const DIRS = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
 export const windFrom = (deg) => (deg === null ? '' : DIRS[Math.round(deg / 45) % 8]);
 /** Pfeil zeigt, wohin der Wind weht. */

@@ -40,13 +40,13 @@ exports.wind = (nowMs, url) => {
     wind_speed_10m: time.map((_, i) => 30 + (lat - 51) * 5 + i), wind_direction_10m: time.map(() => 270), wind_gusts_10m: time.map((_, i) => 60 + (lat - 51) * 5 + i) } }));
 };
 
-/** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 8 Tage ab örtlicher Mitternacht. */
+/** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 16 Tage ab örtlicher Mitternacht. */
 exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
   const shift = { ecmwf_ifs: 10, ukmo_seamless: 20, icon_seamless: 30, gfs_seamless: 40 }[new URL(url).searchParams.get('models')] ?? 0; // je Modell andere Temperatur
   const key = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));
   let start = Math.floor(nowMs / 3600000) * 3600;
   while (key(start - 3600) === key(nowMs / 1000)) start -= 3600;
-  const time = Array.from({ length: 192 }, (_, i) => start + i * 3600);
+  const time = Array.from({ length: 384 }, (_, i) => start + i * 3600);
   const wave = (i) => Math.sin(((i - 9) / 24) * 2 * Math.PI);
   const rain = time.map((_, i) => (i % 31 < 7 ? [0.1, 0.4, 1.8, 4.6, 12.3, 0.7, 0.2][i % 31] : 0));
   const isDay = time.map((_, i) => (i % 24 >= 8 && i % 24 < 17 ? 1 : 0));
@@ -57,9 +57,22 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
     current: { time: Math.floor(nowMs / 900000) * 900, temperature_2m: 4.3 + shift, apparent_temperature: -0.4, relative_humidity_2m: 87, is_day: 1, weather_code: 2, wind_speed_10m: 18.2, wind_direction_10m: 230, wind_gusts_10m: 41 },
     hourly: { time, temperature_2m: time.map((_, i) => shift + 2 + 5 * wave(i) - i / 40), precipitation: rain,
       precipitation_probability: rain.map((r, i) => (r > 1 ? 100 : r > 0 ? 65 : (i * 7) % 30)), weather_code: code, is_day: isDay,
-      wind_speed_10m: wind, wind_direction_10m: time.map((_, i) => (200 + i * 3) % 360), wind_gusts_10m: wind.map((w) => w * 2.4 + 5) },
+      wind_speed_10m: wind, wind_direction_10m: time.map((_, i) => (200 + i * 3) % 360), wind_gusts_10m: wind.map((w) => w * 2.4 + 5),
+      apparent_temperature: time.map((_, i) => shift - 2 + 5 * wave(i) - i / 40), uv_index: time.map((_, i) => (isDay[i] ? 0.6 : 0)), sunshine_duration: time.map((_, i) => (isDay[i] ? 1500 : 0)), cloud_cover: time.map(() => 64) },
     daily: { sunrise: time.filter((_, i) => i % 24 === 0).map((t) => t + 8.2 * 3600), sunset: time.filter((_, i) => i % 24 === 0).map((t) => t + 16.6 * 3600) },
   };
+};
+
+/** Modellvergleich: erste Tage einig, danach laufen die Modelle auseinander. UKMO und ICON enden früher. */
+exports.accuracy = (nowMs, tz, url) => {
+  const { hourly: { time, temperature_2m: temp, precipitation: rain } } = exports.forecast(nowMs, tz);
+  const hourly = { time };
+  new URL(url).searchParams.get('models').split(',').forEach((m, k) => {
+    const end = { ukmo_seamless: 160, icon_seamless: 175 }[m] ?? 999;
+    hourly[`temperature_2m_${m}`] = temp.map((v, i) => (i < end ? v + (k - 2) * (0.2 + i / 70) : null));
+    hourly[`precipitation_${m}`] = rain.map((v, i) => (i < end ? (i < 48 && k > 1 ? 0 : v) : null));
+  });
+  return { timezone: tz, hourly };
 };
 
 const zlib = require('node:zlib');

@@ -3,6 +3,7 @@
   --bg: #eaf1f8; --card: #fff; --text: #12202d; --muted: #51616f; --line: #d5dfe8; --accent: #1862b0; --on-accent: #fff;
   --rain: #14599f; --r1: #e6f1fc; --r2: #c9e1f8; --r3: #a5cdf3; --warm: #a34300; --bad: #fff1d6; --bad-line: #b06a00; --ok: #1d6b3a;
   --cloud: #9fb0bf; --far: #c4d0da; --sun: #f0a000; --moon: #7583b8; --snow: #5d9bd0; --drop: #1f78d1; --bolt: #d98a00;
+  --c-temp: #d0561a; --c-rain: #1f78d1; --c-wind: #1a8a72; --c-gust: #8257c9;
   --l1: #ffe04d; --l2: #ff9d2e; --l3: #d3202b; --l4: #8d1c86;
   --nav: 3.6rem;
   --bottom: env(safe-area-inset-bottom, 0px);
@@ -12,6 +13,7 @@
     --bg: #0d151d; --card: #17232e; --text: #edf3f8; --muted: #a5b5c3; --line: #2b3a47; --accent: #7cbcff; --on-accent: #06203a;
     --rain: #9fd0ff; --r1: #19303f; --r2: #1b3f5c; --r3: #1d5382; --warm: #ffb27a; --bad: #3a2c10; --bad-line: #e0a040; --ok: #7ed69b;
     --cloud: #a9b8c5; --far: #62727f; --sun: #ffc23d; --moon: #c3cdf5; --snow: #d6ecff; --drop: #62b2ff; --bolt: #ffd04a;
+    --c-temp: #e06a28; --c-rain: #3f93e0; --c-wind: #1fa588; --c-gust: #9d7ae6;
   }
 }
 *, ::before, ::after { box-sizing: border-box; }
@@ -113,18 +115,41 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .moon { flex: none; width: 4rem; height: 4rem; }
 .moon-dark { fill: #46525f; } .moon-light { fill: #f3e9c6; stroke: #cdbf8e; stroke-width: .5; }
 
-/* 7 Tage */
+/* Tageskurve */
+.chart { margin: 0 0 .75rem; padding: .7rem .6rem .6rem; }
+.c-read { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5rem; padding: 0 .3rem .2rem; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.c-read span { white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.chart figcaption { display: flex; flex-wrap: wrap; gap: .1rem .75rem; padding: .35rem .3rem 0; color: var(--muted); font-size: .8rem; }
+.k { display: inline-block; width: .9rem; height: .2rem; border-radius: .1rem; margin-right: .3rem; vertical-align: middle; }
+.k-temp { background: var(--c-temp); } .k-wind { background: var(--c-wind); } .k-gust { background: var(--c-gust); }
+.k-band { height: .7rem; background: var(--c-temp); opacity: .22; } .k-rain { width: .5rem; height: .7rem; background: var(--c-rain); }
+.c-grid, .c-base { stroke: var(--line); stroke-width: 1; } .c-cross { stroke: var(--muted); stroke-width: 1; }
+.c-temp, .c-wind, .c-gust { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.c-temp { stroke: var(--c-temp); } .c-wind { stroke: var(--c-wind); } .c-gust { stroke: var(--c-gust); }
+.c-band { fill: var(--c-temp); opacity: .18; } .c-rain { fill: var(--c-rain); }
+.c-dot { fill: var(--c-temp); stroke: var(--card); stroke-width: 2; }
+.chart text { fill: var(--muted); font-size: 10.5px; } .chart .c-name { font-size: 11px; } .chart .c-val { fill: var(--text); font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3; }
+
+/* Vorhersagegenauigkeit */
+.dots { display: inline-flex; gap: .2rem; vertical-align: middle; }
+.dots i { width: .5rem; height: .5rem; border-radius: 50%; border: 1.5px solid var(--muted); } .dots .on { background: var(--accent); border-color: var(--accent); }
+.days .dots { display: flex; justify-content: center; margin-top: .35rem; }
+.acc { padding: .7rem 1rem; margin: .75rem 0; } .acc .stand { margin: .2rem 0 0; }
+
+/* Tagesliste */
 .days li + li { border-top: 1px solid var(--line); }
 .days a { display: grid; grid-template-columns: 4rem 2.4rem 3.5rem 2.3rem 1fr 2.3rem .6rem; align-items: center; gap: .3rem; min-height: 3.9rem; padding: .35rem .8rem; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
 .days a:active { background: var(--r1); }
 .days strong { white-space: nowrap; }
 .days small { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.days a > .d-rain { white-space: nowrap; }
 .d-rain { color: var(--rain); font-weight: 600; text-align: right; }
 .d-rain small { color: inherit; }
 .d-rain.dry { color: var(--muted); font-weight: 400; }
-.d-min, .d-max { text-align: right; font-size: 1.1rem; }
+.d-min, .d-max { text-align: right; font-size: 1.1rem; white-space: nowrap; }
 .d-min { color: var(--muted); } .d-max { font-weight: 700; }
-.bar { height: .4rem; border-radius: .2rem; background: var(--line); overflow: hidden; margin: 0 .2rem; }
+.bar { display: block; height: .4rem; border-radius: .2rem; background: var(--line); overflow: hidden; margin: 0 .2rem; }
 .bar i { display: block; height: 100%; border-radius: .2rem; background: linear-gradient(90deg, #4c9be0, #f0a030); }
 
 /* Stundenliste: wichtigste Ansicht */
@@ -163,9 +188,27 @@ a.round, button.round { background: var(--card); color: var(--accent); }
   .hours thead th, .hours tbody td, .hours tbody th { padding-left: .1rem; padding-right: .1rem; }
   .hours th:first-child { padding-left: .5rem; }
   .hours tr > :last-child:not([colspan]) { padding-right: .5rem; }
+  .card.days a { grid-template-columns: 3.6rem 2.2rem 3.4rem 2.2rem minmax(0, 1fr) 2.2rem .5rem; gap: .15rem; padding: .35rem .5rem; }
 }
+.hours .hour { cursor: pointer; }
+.hours th button { border: 0; background: none; padding: 0; margin: 0; min-height: 2.75rem; font-weight: 600; }
+.hours th:has(small) button { min-height: 1.6rem; }
+.hours th button::after { content: "▾"; margin-left: .15rem; font-size: .65em; color: var(--muted); } .hours .open th button::after { content: "▴"; }
+.hours .fold td { text-align: center; height: auto; } .hours .fold .link { font-size: .95rem; }
+.hours .open > * { border-bottom-color: transparent; }
+.hours .more-row td { height: auto; padding: .1rem .7rem .7rem; text-align: left; white-space: normal; font-size: 1rem; }
+.more-row dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .4rem .8rem; }
+.more-row dt { color: var(--muted); font-size: .8rem; } .more-row dd { font-weight: 600; } .more-row dd small { font-weight: 400; }
+.parts th small { font-weight: 400 !important; color: var(--muted) !important; margin-top: .15rem; } .parts th[scope=row] { font-size: 1rem; }
 .hours .is-now > th { box-shadow: inset 4px 0 var(--accent); }
 .hours .is-now > * { border-bottom-color: var(--accent); border-top: 1px solid var(--accent); }
+
+@media (max-width: 389px) {
+  .hours.parts { font-size: .95rem; }
+  .parts .t { font-size: 1rem; }
+  .hours.parts tbody th { font-size: .85rem; }
+  .parts .wx { width: 1.8rem; }
+}
 
 /* Symbole */
 .wx { width: 2.3rem; height: 2.3rem; display: block; margin: auto; }

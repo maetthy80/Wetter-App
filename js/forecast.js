@@ -1,7 +1,9 @@
 // Vorhersage von Open-Meteo: Adresse bauen, Antwort prüfen, Stunden zu Tagen gruppieren.
-import { DEFAULT_TZ, addDays, dayKey, isValidTz } from './time.js';
+import { DEFAULT_TZ, addDays, dayKey, isValidTz, time } from './time.js';
 
-export const DAYS_SHOWN = 7;
+export const DAYS_SHOWN = 14;
+/** So viele Tage zeigt die App stundengenau. Danach nur noch vier Tagesabschnitte, genauer wäre es nicht ehrlich. */
+export const HOURLY_DAYS = 7;
 
 /** Einzelne Modelle bei Open-Meteo. Ohne Angabe wählt der Dienst je Ort selbst die beste Mischung. */
 export const MODELS = { ecmwf: 'ecmwf_ifs', ukmo: 'ukmo_seamless', icon: 'icon_seamless', gfs: 'gfs_seamless' };
@@ -10,7 +12,7 @@ export function forecastUrl({ lat, lon }, model = null) {
   const q = new URLSearchParams({
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,apparent_temperature,uv_index,sunshine_duration,cloud_cover',
     timezone: 'auto',
     timeformat: 'unixtime', // eindeutige Zeitpunkte, auch bei der Zeitumstellung
     forecast_days: DAYS_SHOWN + 1, // ein Tag Reserve
@@ -44,6 +46,10 @@ export function parseForecast(json) {
       prob: at('precipitation_probability', i + 1),
       mm: at('precipitation', i + 1),
       gust: at('wind_gusts_10m', i + 1),
+      feels: at('apparent_temperature', i),
+      uv: at('uv_index', i),
+      cloud: at('cloud_cover', i),
+      sun: at('sunshine_duration', i + 1) === null ? null : at('sunshine_duration', i + 1) / 60, // Minuten
     });
   }
   // Unbekannte Orte oder Ausfälle eines Modells meldet der Dienst nur mit leeren Werten
@@ -82,7 +88,7 @@ export function buildDays(fc, now) {
     groups.get(key).push(h);
   }
   return [...groups]
-    .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || (hours.length >= 23 && values(hours, 'temp').length >= 23))) // manche Modelle reichen keine 7 Tage
+    .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || (hours.length >= 23 && values(hours, 'temp').length >= 23))) // manche Modelle reichen keine 14 Tage
     .map(([key, hours]) => ({
       key, hours,
       code: dayCode(hours),
@@ -92,11 +98,22 @@ export function buildDays(fc, now) {
     }));
 }
 
+/** Tagesabschnitte für die zweite Woche */
+const PARTS = [['Nacht', 0, 6], ['Vormittag', 6, 12], ['Nachmittag', 12, 18], ['Abend', 18, 24]];
+export function dayParts(hours, tz) {
+  return PARTS.map(([name, from, to]) => {
+    const list = hours.filter((h) => { const n = Number(time(h.t, tz).slice(0, 2)); return n >= from && n < to; });
+    const mm = values(list, 'mm');
+    return { name, from, to, code: list.length ? dayCode(list) : null, isDay: list.filter((h) => h.isDay).length * 2 >= list.length,
+      min: min(values(list, 'temp')), max: max(values(list, 'temp')), prob: max(values(list, 'prob')), mm: mm.length ? mm.reduce((a, b) => a + b, 0) : null, gust: max(values(list, 'gust')) };
+  });
+}
+
 export const hourAt = (fc, now) => fc.hours.find((h) => h.t <= now && now < h.t + 3600) ?? null;
 
 /** Aktuelles Wetter. Ist der Messwert zu alt (z. B. offline), gilt die Vorhersage für diese Stunde. */
 export function currentWeather(fc, now) {
   if (fc.current && now - fc.current.t < 3600) return { ...fc.current, fromForecast: false };
   const h = hourAt(fc, now);
-  return h ? { ...h, feels: null, humidity: null, fromForecast: true } : null;
+  return h ? { ...h, humidity: null, fromForecast: true } : null;
 }
