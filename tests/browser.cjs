@@ -379,6 +379,35 @@ const tests = {
     }));
   },
 
+  async 'Extreme Werte und lange Ortsnamen sprengen nichts, Laden verschiebt die Tage nicht'(b, url) {
+    const worst = (u) => {
+      const j = H.forecast(NOW, 'Europe/Berlin', u); const x = j.hourly;
+      x.temperature_2m = x.temperature_2m.map((v) => v * 3 - 20); x.precipitation = x.precipitation.map((v) => v * 8);
+      x.wind_speed_10m = x.wind_speed_10m.map((v) => v * 5); x.wind_gusts_10m = x.wind_gusts_10m.map((v) => v * 2.6);
+      Object.assign(j.current, { temperature_2m: -28.4, apparent_temperature: -41, wind_speed_10m: 118, wind_gusts_10m: 187, weather_code: 96 });
+      return { json: j };
+    };
+    await Promise.all([320, 390].map(async (width) => {
+      const p = await open(b, url, { width, place: { ...KASSEL, name: 'Hellschen-Heringsand-Unterschaar am Wattenmeer' }, mocks: { forecast: worst } });
+      await p.sees('.now', 'Gewitter mit Hagel');
+      assert.ok((await p.locator('.desc').boundingBox()).width > 90, 'Beschreibung bricht nicht mitten im Wort um');
+      assert.ok((await p.locator('#top').boundingBox()).height < 60, 'Ortsname bleibt einzeilig');
+      for (const h of ['#/', '#/tag/2026-12-26', '#/tag/2027-01-03']) {
+        await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(200);
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth); assert.ok(wide <= width, `${width}px ${h}: ${wide}`);
+      }
+      await p.done();
+    }));
+    // Station, Warnungen und Modellvergleich kommen später als die Vorhersage
+    const p = await open(b, url, { place: null });
+    for (const [pattern, ms] of [['**/sources**', 700], ['**/alerts**', 400]]) await p.route(pattern, async (r) => { await new Promise((f) => setTimeout(f, ms)); await r.fallback(); });
+    await p.evaluate((k) => { localStorage.setItem('wetter-app:places', JSON.stringify([k])); localStorage.setItem('wetter-app:active', JSON.stringify(k.id)); }, KASSEL);
+    await p.goto(`${url}?langsam`); await p.waitForSelector('.days'); const top = async () => Math.round((await p.locator('.days').first().boundingBox()).y);
+    const before = await top(); await p.sees('.allclear', 'geprüft gerade eben'); await p.sees('.source', 'Nächste DWD-Station');
+    assert.equal(await top(), before);
+    await p.done();
+  },
+
   async 'Standort: erlaubt und abgelehnt'(b, url) {
     const ok = await open(b, url, { place: null, context: { geolocation: { latitude: 51.31271, longitude: 9.47968 }, permissions: ['geolocation'] } });
     await ok.click('#gps'); await ok.sees('#top', 'Stadt Kassel'); await ok.waitForSelector('.days');

@@ -186,7 +186,7 @@ function sourceHtml(view, p) {
   const option = ([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.name}</option>`;
   const all = Object.entries(SOURCES_LIST);
   const groups = [...new Set(all.map(([, x]) => x.group))].map((g) => [g, all.filter(([, x]) => x.group === g)]);
-  return `<div class="source"><label for="source-${view}">Vorhersage von</label><select id="source-${view}">${
+  return `<div class="source card"><label for="source-${view}">Vorhersage von</label><select id="source-${view}">${
     groups.map(([g, list]) => (g ? `<optgroup label="${g}">${list.map(option).join('')}</optgroup>` : list.map(option).join(''))).join('')}</select><small>${lines.join('<br>')}</small></div>`;
 }
 
@@ -274,7 +274,7 @@ function renderTop(r, p) {
   let html;
   if (r.view === 'places') html = '<h1>Orte</h1>';
   else {
-    const title = `<h1><a href="#/orte" class="place">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}<span aria-hidden="true" class="chev">▾</span></a></h1>`;
+    const title = `<h1><a href="#/orte" class="place"><span class="name">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}</span><span aria-hidden="true" class="chev">▾</span></a></h1>`;
     html = (r.view === 'day' || (r.view === 'sky' && r.day) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
     if (r.view !== 'home') html += alertBadge(p);
   }
@@ -304,7 +304,7 @@ function alertsHtml(p, now) {
     head = `<div class="notice bad" role="alert"><strong>Warnungen konnten nicht geprüft werden.</strong> ${esc(e.error.message)}. Es ist unbekannt, ob aktuell Warnungen gelten.${old}<br>${retryBtn('alerts')} · ${dwdLink}</div>`;
   }
   if (s.kind === 'checking') {
-    head = `<p class="notice">Warnungen werden geprüft …${s.at && s.list.length ? ` Unten steht der Stand ${age(s.at, now)}.` : ''}</p>`;
+    head = `<p class="allclear checking"><span aria-hidden="true">…</span> Warnungen werden geprüft <small>${s.at && s.list.length ? `Unten steht der Stand ${age(s.at, now)}.` : 'DWD wird abgefragt'}</small></p>`; // gleiche Höhe wie das Ergebnis, sonst springt die Seite
   }
   if (s.kind === 'none') head = `<p class="allclear"><span aria-hidden="true">✓</span> Keine amtlichen Warnungen${where} <small>DWD, geprüft ${age(s.at, now)}</small></p>`;
   const cards = s.list.map((a) => {
@@ -378,7 +378,7 @@ function renderSky(p, day) {
 
 function renderHome(p) {
   const now = nowSec();
-  const { e } = shown(p);
+  const { e, used } = shown(p);
   let html = alertsHtml(p, now) + forecastNotice(p, now);
   let picked = sourceHtml('home', p);
   if (e?.data) {
@@ -393,10 +393,8 @@ function renderHome(p) {
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
           ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}
           </dl>${optional(() => sunRow(p, now))}
-        <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)}</p></section>`;
+        <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)} · ${used === 'om' ? 'Open-Meteo' : SOURCES_LIST[used].text}</p></section>`;
     }
-    html += picked;
-    picked = '';
     if (days.length) {
       const lo = Math.min(...days.map((d) => d.min ?? Infinity));
       const span = Math.max(1, Math.max(...days.map((d) => d.max ?? -Infinity)) - lo);
@@ -418,7 +416,9 @@ function renderHome(p) {
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
         ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
-    html += tzNote(p, now);
+    // Quelle erst nach den Tagen: Das Wetter zuerst, und die später geladene Station verschiebt nichts mehr
+    html += picked + tzNote(p, now);
+    picked = '';
   }
   html += picked; // ohne Vorhersage bleibt die Auswahl trotzdem erreichbar
   setHtml($('view-home'), html + SOURCES);
@@ -717,6 +717,10 @@ function pickHour(ev) {
 }
 document.addEventListener('pointerdown', pickHour);
 document.addEventListener('pointermove', pickHour);
+// Nach dem Antippen setzt die App den Fokus selbst. Den Rahmen dazu braucht nur, wer die Tastatur nutzt.
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.touch = ''; }, { passive: true });
+document.addEventListener('keydown', () => { delete document.documentElement.dataset.touch; });
+document.addEventListener('touchstart', () => {}, { passive: true }); // ohne das zeigt Safari keine Rückmeldung beim Drücken
 document.addEventListener('toggle', (ev) => {
   const id = ev.target.dataset?.alert;
   if (id) { if (ev.target.open) openAlerts.add(id); else openAlerts.delete(id); }
