@@ -13,13 +13,21 @@ const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFr
 const mm = (v) => (v === null ? '–' : v === 0 ? '0' : v >= 9.95 ? String(Math.round(v)) : nf1.format(v));
 
 // ---------- Orte ----------
-let places = read('places', []).filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && p.id);
-let activeId = read('active');
+let places = [];
+let activeId = null;
+let storageBroken = false;
+/** Gespeicherten Stand übernehmen: Ist die App doppelt offen, darf eine alte Liste keine neuen Orte überschreiben. */
+function loadPlaces() {
+  if (storageBroken) return; // dann gilt nur, was im Arbeitsspeicher steht
+  places = read('places', []).filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && p.id);
+  activeId = read('active');
+}
+loadPlaces();
 const active = () => places.find((p) => p.id === activeId) ?? places[0] ?? null;
 
 function savePlaces() {
-  const ok = write('places', places) && write('active', activeId);
-  if (!ok) toast('Orte konnten nicht gespeichert werden. Ist der private Modus aktiv?');
+  storageBroken = !(write('places', places) && write('active', activeId));
+  if (storageBroken) toast('Orte konnten nicht gespeichert werden.');
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.map(placeKey));
   for (const k of storedKeys()) {
@@ -298,6 +306,7 @@ function scrollDayToNow() {
 
 // ---------- Orte: Suche, GPS, Liste ----------
 const search = { text: '', results: null, message: '', seq: 0, timer: 0 };
+const iosBrowser = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
 let gpsBusy = false;
 let gpsMessage = '';
 
@@ -309,7 +318,7 @@ function renderPlaces() {
         <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg"></form>
       <div id="results" aria-live="polite"></div>
       <button type="button" class="btn" data-act="gps" id="gps">◎ Meinen Standort verwenden</button>
-      <div id="gps-msg" role="status"></div><div id="saved"></div>${SOURCES}`;
+      <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div>${SOURCES}`;
     $('q').addEventListener('input', () => {
       search.text = $('q').value;
       clearTimeout(search.timer);
@@ -322,6 +331,9 @@ function renderPlaces() {
   setHtml($('gps-msg'), gpsBusy ? '<p class="notice">Standort wird ermittelt …</p>' : gpsMessage ? `<p class="notice bad">${esc(gpsMessage)}</p>` : '');
   setHtml($('results'), search.message ? `<p class="notice">${esc(search.message)}</p>` : search.results ? `<ul class="card list">${search.results.map((r, i) =>
     `<li><button type="button" data-act="add" data-i="${i}"><strong>${esc(r.name)}</strong><small>${esc(r.region)}</small></button></li>`).join('')}</ul>` : '');
+  setHtml($('storage-msg'), storageBroken
+    ? '<p class="notice bad"><strong>Orte werden nicht gespeichert.</strong> Der Browser blockiert den Speicher. Bitte privaten Modus beenden und in den Browser-Einstellungen Cookies bzw. Websitedaten erlauben.</p>'
+    : iosBrowser ? '<p class="notice">Tipp: Lege die App zuerst auf den Home-Bildschirm und speichere deine Orte dort. Orte aus dem Browser werden meist nicht übernommen, und Safari kann sie nach längerer Pause löschen.</p>' : '');
   setHtml($('saved'), places.length ? `<h2>Gespeicherte Orte</h2><ul class="card list">${places.map((p) => `<li>
     <button type="button" data-act="pick" data-id="${esc(p.id)}"${p.id === active()?.id ? ' aria-current="true"' : ''}><strong>${p.id === 'gps' ? '◎ ' : ''}${esc(p.name)}</strong><small>${
       p.id === 'gps' ? `Mein Standort, bestimmt ${age(p.at, nowSec())}` : esc(p.region)}</small></button>
@@ -364,15 +376,17 @@ async function useGps() {
   gpsMessage = '';
   render();
   try {
-    await updateGps();
+    await updateGps(true);
     gpsBusy = false;
     go('#/');
     onRoute();
   } catch (e) { gpsBusy = false; gpsMessage = gpsError(e); render(); }
 }
 
-async function updateGps() {
+async function updateGps(asked) {
   const { coords } = await position();
+  // Das kann Sekunden dauern. Wurde inzwischen ein anderer Ort gewählt oder "Mein Standort" gelöscht, bleibt es dabei.
+  if (!asked && active()?.id !== 'gps') return;
   const lat = Number(coords.latitude.toFixed(3)); // rund 100 m genau reicht und schont die Privatsphäre
   const lon = Number(coords.longitude.toFixed(3));
   const old = places.find((p) => p.id === 'gps');
@@ -385,7 +399,7 @@ async function followGps() {
   const p = active();
   if (p?.id !== 'gps' || nowSec() - p.at < 300) return;
   try {
-    await updateGps();
+    await updateGps(false);
     render();
     refresh();
   } catch (e) { toast(`${gpsError(e)} Du siehst den Standort von ${age(p.at, nowSec())}.`); }
@@ -430,7 +444,8 @@ document.addEventListener('toggle', (ev) => {
 // ---------- Start und Aktualisierung ----------
 // Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
 setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) radarView?.stop(); else { render(); refresh(); followGps(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) radarView?.stop(); else { loadPlaces(); render(); refresh(); followGps(); } });
+addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active)$/.test(ev.key)) { loadPlaces(); onRoute(); } });
 addEventListener('online', () => refresh(true));
 addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });
 

@@ -216,6 +216,33 @@ const tests = {
     await p.done();
   },
 
+  async 'Orte bleiben erhalten: Neustart, spätes GPS, zweites Fenster, blockierter Speicher'(b, url) {
+    const gps = { id: 'gps', name: 'Alt', region: '', lat: 50, lon: 9, at: 0 };
+    const geo = { geolocation: { latitude: 51.3127, longitude: 9.4797 }, permissions: ['geolocation'] };
+    const p = await open(b, url, { place: gps, context: geo });
+    await p.sees('#top', 'Stadt Kassel'); // erste Standortbestimmung ist abgeschlossen
+    await p.addInitScript(() => { const g = navigator.geolocation; const o = g.getCurrentPosition.bind(g); g.getCurrentPosition = (...a) => { setTimeout(() => o(...a), 1200); }; });
+    const stored = (pg) => pg.evaluate(() => [JSON.parse(localStorage['wetter-app:places']).map((x) => x.id), JSON.parse(localStorage['wetter-app:active'])]);
+    await p.evaluate((k) => { localStorage['wetter-app:places'] = JSON.stringify([{ id: 'gps', name: 'Alt', region: '', lat: 50, lon: 9, at: 0 }, k]); localStorage['wetter-app:active'] = '"gps"'; }, KASSEL);
+    await p.goto(`${url}?neu#/orte`);
+    await p.locator('#saved [data-act=pick]').last().click();
+    await p.waitForTimeout(1800);
+    assert.deepEqual(await stored(p), [['gps', 'k'], 'k'], 'spätes GPS darf die Auswahl nicht ändern');
+    const q = await p.context().newPage(); // zweites Fenster ergänzt einen Ort
+    await q.goto(url);
+    await q.evaluate(() => { const a = JSON.parse(localStorage['wetter-app:places']); a.push({ id: 'neu', name: 'Neu', region: '', lat: 52, lon: 10 }); localStorage['wetter-app:places'] = JSON.stringify(a); });
+    await p.evaluate(() => { location.hash = '#/orte'; });
+    await p.sees('#saved', 'Neu');
+    await p.locator('#saved [data-act=pick]').first().click();
+    assert.deepEqual((await stored(p))[0], ['gps', 'k', 'neu']);
+    await p.done();
+    const x = await open(b, url, { hash: '#/orte' });
+    await x.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('blockiert'); }; });
+    await x.locator('#saved [data-act=pick]').first().click(); await x.click('[data-nav=places]');
+    await x.sees('#storage-msg', 'Orte werden nicht gespeichert');
+    await x.done();
+  },
+
   async 'App startet ohne Netz aus dem Speicher'(b, url) {
     const p = await open(b, url, { context: { serviceWorkers: 'allow' } });
     await p.waitForSelector('.days');
