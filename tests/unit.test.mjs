@@ -6,7 +6,8 @@ import { addDays, age, dateTime, endTime, dayKey, dayName, time, tzShort } from 
 import { buildDays, currentWeather, dayCode, hourAt, parseForecast } from '../js/forecast.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
 import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
-import { parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
+import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
+import { Tween, estimateMotion } from '../js/radar-motion.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
 /** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
@@ -182,4 +183,42 @@ test('Radar: entpacken, auf -1 h bis +2 h kürzen, Messung und Vorhersage trenne
   assert.equal(valueAt(bbox, d.frames[0].values, 52, 13), null);
   await assert.rejects(parseRadar({ bbox: [0, 0, 5, 5], radar }));
   await assert.rejects(parseRadar({ detail: 'x' }));
+});
+
+/** Regenfleck mit Struktur um (cx, cy) in einem 201 x 201 km großen Raster */
+function blob(cx, cy, size = 201) {
+  const v = new Uint16Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const d = Math.hypot((x - cx) / 1.6, y - cy);
+    if (d < 14) v[y * size + x] = Math.round(200 * (1 - d / 14) + 5);
+  }
+  return v;
+}
+
+test('Animation: Bewegung wird erkannt, Fleck wandert, Endbilder bleiben unverändert', () => {
+  const w = 201;
+  const a = blob(80, 100); const b = blob(86, 96); // 6 km nach Osten, 4 km nach Norden
+  const field = estimateMotion(a, b, w, w);
+  const t = Math.floor(100 / 8) * Math.ceil(w / 8) + Math.floor(82 / 8);
+  assert.ok(Math.abs(field.vx[t] - 6) < 1.5 && Math.abs(field.vy[t] + 4) < 1.5, `${field.vx[t]}, ${field.vy[t]}`);
+  const n = w * w;
+  const lookup = { index: Int32Array.from({ length: n }, (_, i) => i), col: Float32Array.from({ length: n }, (_, i) => i % w), row: Float32Array.from({ length: n }, (_, i) => Math.floor(i / w)) };
+  const tween = new Tween(lookup, w, w);
+  const out = new Uint32Array(n);
+  const center = () => { let s = 0; let x = 0; let y = 0; out.forEach((p, i) => { const g = p >>> 24; s += g; x += g * (i % w); y += g * Math.floor(i / w); }); return [x / s, y / s]; };
+  tween.draw(out, a, b, field, 0.5);
+  const [x, y] = center();
+  assert.ok(Math.abs(x - 83) < 1 && Math.abs(y - 98) < 1, `Mitte bei ${x}, ${y}`);
+  tween.draw(out, a, b, field, 0);
+  assert.ok(out.every((p, i) => p === palette[a[i]]), 'Anfang = echtes Bild a');
+  tween.draw(out, a, b, field, 1);
+  assert.ok(out.every((p, i) => p === palette[b[i]]), 'Ende = echtes Bild b');
+});
+
+test('Animation: trocken oder stehend ergibt keine erfundene Bewegung', () => {
+  const dry = new Uint16Array(201 * 201);
+  for (const [a, b] of [[dry, dry], [blob(90, 90), blob(90, 90)], [dry, blob(90, 90)]]) {
+    const f = estimateMotion(a, b, 201, 201);
+    assert.ok(f.vx.every((v) => Math.abs(v) < 0.01) && f.vy.every((v) => Math.abs(v) < 0.01));
+  }
 });

@@ -46,4 +46,6 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Bright Sky antwortet außerhalb des DWD-Gebiets mit 404 (Text "not covered" bzw. "outside").
 - Open-Meteo: Regen, Wahrscheinlichkeit und Böen gelten für die vergangene Stunde. `js/forecast.js`
   verschiebt sie, damit die Zeile 14:00 für 14 bis 15 Uhr gilt. Zeiten kommen als `unixtime`.
+- Radaranimation: `js/radar-motion.js` schätzt die Zugrichtung und berechnet Zwischenbilder, nur beim
+  Abspielen. Angehalten muss immer das echte 5-Minuten-Bild zu sehen sein.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright).

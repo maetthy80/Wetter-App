@@ -1,11 +1,15 @@
 // Kartenansicht mit Zeitregler. Leaflet (global L) liegt lokal unter vendor/.
 import { buildLookup, outline } from './projection.js';
 import { SCALE, paint, valueAt } from './radar-data.js';
+import { Tween, estimateMotion } from './radar-motion.js';
 import { age, time } from './time.js';
 import { nowSec, placeKey } from './store.js';
 
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+const STEP_MS = 420; // Dauer eines 5-Minuten-Schritts in der Animation
+const HOLD_MS = 1000; // Pause am Ende, bevor es von vorn beginnt
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export class RadarView {
@@ -23,6 +27,7 @@ export class RadarView {
         <div class="radar-ticks" aria-hidden="true"><span>−1 Std.</span><span class="tick-now">jetzt</span><span>+1 Std.</span><span>+2 Std.</span></div>
         <div class="legend" aria-label="Farbskala Regen in Millimeter pro Stunde">${
           SCALE.map((s) => `<span><i style="background:rgb(${s.rgb.join(' ')})"></i>${s.label}</span>`).join('')}<span class="unit">mm/Std.</span></div>
+        <p class="stand">Beim Abspielen berechnet die App Zwischenbilder. Angehalten siehst du das echte 5-Minuten-Bild.</p>
       </div>`;
     this.$ = (id) => root.querySelector(`#${id}`);
     this.onRetry = onRetry;
@@ -31,7 +36,7 @@ export class RadarView {
     this.place = null;
     this.selected = null; // Zeitpunkt des gewählten Bildes
     this.slider.addEventListener('input', () => { this.stop(); this.show(Number(this.slider.value)); });
-    this.$('radar-play').addEventListener('click', () => (this.timer ? this.stop() : this.play()));
+    this.$('radar-play').addEventListener('click', () => (this.playing ? this.stop() : this.play()));
     this.$('radar-msg').addEventListener('click', (e) => { if (e.target.closest('button')) this.onRetry(); });
   }
 
@@ -84,6 +89,10 @@ export class RadarView {
       return;
     }
     const k = this.lookup = buildLookup(data.bbox);
+    this.gridW = data.bbox[3] - data.bbox[1] + 1;
+    this.gridH = data.bbox[2] - data.bbox[0] + 1;
+    this.tween = new Tween(k, this.gridW, this.gridH);
+    this.computeMotion();
     Object.assign(this.canvas, { width: k.width, height: k.height });
     this.ctx = this.canvas.getContext('2d');
     this.image = this.ctx.createImageData(k.width, k.height);
@@ -101,10 +110,16 @@ export class RadarView {
   show(i) {
     const f = this.data?.frames[i];
     if (!f) return;
-    this.selected = f.t === this.data.base ? null : f.t; // "jetzt" wandert bei neuen Daten mit
-    this.index = i;
+    this.pos = i;
     paint(this.pixels, this.lookup, f.values);
     this.ctx.putImageData(this.image, 0, 0);
+    this.label(i);
+  }
+
+  label(i) {
+    const f = this.data.frames[i];
+    this.index = i;
+    this.selected = f.t === this.data.base ? null : f.t; // "jetzt" wandert bei neuen Daten mit
     const min = Math.round((f.t - this.data.base) / 60);
     const label = min === 0 ? 'letzte Messung' : f.forecast ? `Vorhersage, +${min} Min.` : `gemessen, −${-min} Min.`;
     this.$('radar-time').textContent = `${time(f.t, this.tz)} Uhr`;
@@ -131,22 +146,75 @@ export class RadarView {
     if (this.lastMessage !== html) { this.$('radar-msg').innerHTML = html; this.lastMessage = html; }
   }
 
-  play() {
-    if (!this.data) return;
-    this.$('radar-play').innerHTML = PAUSE;
-    this.$('radar-play').setAttribute('aria-label', 'Anhalten');
-    const n = this.data.frames.length;
-    if (this.index >= n - 1) this.show(0);
-    this.timer = setInterval(() => {
-      const last = this.data.frames.length - 1;
-      this.show(this.index >= last ? 0 : this.index + 1);
-    }, 350);
+  /** Lässt alle Bewegungsfelder im Hintergrund berechnen. */
+  computeMotion() {
+    const motion = this.motion = new Map();
+    const steps = this.data.frames.length - 1;
+    this.worker?.terminate();
+    this.worker = null;
+    if (calm.matches) return;
+    try {
+      const worker = this.worker = new Worker(new URL('./motion-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => { motion.set(data.i, data.field); if (motion.size >= steps) worker.terminate(); };
+      worker.onerror = () => worker.terminate(); // dann rechnet motionAt() bei Bedarf selbst
+      worker.postMessage({ frames: this.data.frames.map((f) => f.values), w: this.gridW, h: this.gridH });
+    } catch { /* alter Browser: motionAt() rechnet selbst */ }
   }
 
+  /** Bewegungsfeld zwischen Bild i und i + 1, einmal berechnet und gemerkt */
+  motionAt(i) {
+    if (!this.motion.has(i)) {
+      const { frames } = this.data;
+      this.motion.set(i, estimateMotion(frames[i].values, frames[i + 1].values, this.gridW, this.gridH));
+    }
+    return this.motion.get(i);
+  }
+
+  play() {
+    if (!this.data || this.playing) return;
+    this.button(PAUSE, 'Anhalten');
+    this.playing = true;
+    if (this.index >= this.data.frames.length - 1) this.show(0);
+    let last = null;
+    let hold = 0;
+    const tick = (now) => {
+      if (!this.playing) return;
+      this.raf = requestAnimationFrame(tick);
+      const dt = last === null ? 0 : Math.min(now - last, 100);
+      last = now;
+      const { frames } = this.data;
+      const end = frames.length - 1;
+      if (this.pos >= end) {
+        hold += dt;
+        if (hold >= HOLD_MS) { hold = 0; this.show(0); }
+        return;
+      }
+      this.pos = Math.min(end, this.pos + dt / STEP_MS);
+      const i = Math.floor(this.pos);
+      const f = this.pos - i;
+      if (f === 0 || calm.matches) { // reduzierte Bewegung: nur echte Bilder zeigen
+        if (i !== this.index || f === 0) { const { pos } = this; this.show(i); this.pos = pos; }
+        return;
+      }
+      this.tween.draw(this.pixels, frames[i].values, frames[i + 1].values, this.motionAt(i), f);
+      this.ctx.putImageData(this.image, 0, 0);
+      const nearest = Math.round(this.pos);
+      if (nearest !== this.index) this.label(nearest);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  /** Hält an und zeigt wieder ein echtes Radarbild statt eines Zwischenbilds. */
   stop() {
-    clearInterval(this.timer);
-    this.timer = null;
-    this.$('radar-play').innerHTML = PLAY;
-    this.$('radar-play').setAttribute('aria-label', 'Abspielen');
+    if (!this.playing) return;
+    this.playing = false;
+    cancelAnimationFrame(this.raf);
+    this.button(PLAY, 'Abspielen');
+    if (this.data) this.show(Math.round(this.pos));
+  }
+
+  button(svg, label) {
+    this.$('radar-play').innerHTML = svg;
+    this.$('radar-play').setAttribute('aria-label', label);
   }
 }

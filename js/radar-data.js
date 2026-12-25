@@ -57,7 +57,7 @@ export const SCALE = [
 
 const ALPHA = 215;
 // Farbtabelle für alle 16-Bit-Werte als RGBA (Bytefolge R,G,B,A im Speicher)
-const palette = new Uint32Array(65536);
+export const palette = new Uint32Array(65536);
 {
   const bytes = new Uint8Array(palette.buffer);
   for (let v = 1; v < 65536; v++) {

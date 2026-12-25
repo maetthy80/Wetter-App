@@ -71,14 +71,19 @@ export function buildLookup(bbox, width = 512) {
   const yS = mercY(bounds.south);
   const height = Math.max(1, Math.round((width * (yN - yS)) / ((bounds.east - bounds.west) * RAD)));
   const index = new Int32Array(width * height).fill(-1);
+  const col = new Float32Array(width * height); // genaue Lage im Ausschnitt, für die Animation
+  const row = new Float32Array(width * height);
   for (let py = 0; py < height; py++) {
     const lat = mercLat(yN - ((py + 0.5) / height) * (yN - yS));
     for (let px = 0; px < width; px++) {
       const g = toGrid(lat, bounds.west + ((px + 0.5) / width) * (bounds.east - bounds.west));
       const c = Math.round(g.col) - left;
       const r = Math.round(g.row) - top;
-      if (c >= 0 && c < w && r >= 0 && r < h) index[py * width + px] = r * w + c;
+      const i = py * width + px;
+      col[i] = g.col - left;
+      row[i] = g.row - top;
+      if (c >= 0 && c < w && r >= 0 && r < h) index[i] = r * w + c;
     }
   }
-  return { bounds, width, height, index };
+  return { bounds, width, height, index, col, row };
 }

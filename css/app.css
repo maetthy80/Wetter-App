@@ -187,4 +187,5 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .radar-ticks .tick-now { font-weight: 700; color: var(--text); }
 .legend { display: flex; margin-top: .4rem; font-size: .75rem; color: var(--muted); }
 .legend span { flex: 1; } .legend .unit { flex: none; padding-left: .3rem; align-self: end; }
+.radar-panel .stand { margin: .3rem 0 0; font-size: .75rem; }
 .legend i { display: block; height: .5rem; }

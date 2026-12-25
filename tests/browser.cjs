@@ -89,6 +89,17 @@ const tests = {
     await p.fill('#radar-slider', '36'); await p.sees('#radar-time', '17:20'); await p.sees('#radar-kind', 'Vorhersage, +120 Min.');
     await p.click('#radar-play'); await p.waitForTimeout(900);
     assert.notEqual(await p.inputValue('#radar-slider'), '36');
+    const count = () => p.evaluate(() => new Promise((done) => {
+      let n = 0; const o = CanvasRenderingContext2D.prototype.putImageData;
+      CanvasRenderingContext2D.prototype.putImageData = function (...a) { n++; return o.apply(this, a); };
+      setTimeout(() => { CanvasRenderingContext2D.prototype.putImageData = o; done(n); }, 1000);
+    }));
+    const fps = await count();
+    assert.ok(fps >= 12, `nur ${fps} Bilder pro Sekunde`);
+    await p.click('#radar-play'); // angehalten: Zeit, Regler und Bild gehören zusammen, nichts läuft weiter
+    assert.equal(await count(), 0);
+    const min = 14 * 60 + 20 + Number(await p.inputValue('#radar-slider')) * 5;
+    await p.sees('#radar-time', `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
     await p.done();
   },
 
