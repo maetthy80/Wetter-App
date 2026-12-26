@@ -89,7 +89,10 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Skiwetter (`js/ski.js`, `js/ski-view.js`): ein Abruf mit zwei Höhen (`elevation=Tal,Berg`), stündlich. Open-Meteo rechnet nur die Temperatur auf die Höhe um, daher
   Bergwind und Wolken aus den Luftschichten (900 bis 600 hPa). Schnee aus Niederschlag und Temperatur gerechnet (0,7 cm je mm). Höhen stehen am Ort (`place.ski`),
   die Startseite bietet es in Österreich ab 450 m an. Die Einschätzung „gut/mittel/schlecht“ ist eine Faustregel der App (`rate`). Lift- und Pistenstatus gibt es nicht frei.
-  Das Wetter der Ski-Seite ist noch nicht mit echten Daten geprüft (Tageslimit von Open-Meteo).
+  Mit Open-Meteo noch nicht an echten Daten geprüft (Tageslimit), der Ersatz schon.
+- Ersatz für die Ski-Seite (`js/ski-backup.js`, Wunsch vom 26.12.2026): nur wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis. Temperatur und
+  Niederschlag von MET Norway (`altitude`, stündlich etwa 2,5 Tage, dann 6-Stunden-Schritte), Wind, Böen und Sonne von der passenden DWD-Bergstation. Ohne Station „Wind unbekannt“ und nie „gut“.
+  GeoSphere Austria (`nwp-v2-1h-1km`, CORS frei, 61 Stunden, 240 Abrufe je Stunde) hat auch Böen, am 26.12.2026 an vier Bergstationen im Mittel aber schwächere als der DWD, deshalb nicht genutzt.
 - Lawinenstufen (`js/avalanche.js`): `https://static.avalanche.report/eaws_bulletins/TAG/TAG-AT-02.json` bis `-08`, CORS geprüft am 26.12.2026, CC BY 4.0 (Quelle nennen). Fehlt etwas,
   heißt es „unbekannt“, NIE „keine Gefahr“; der Link zum amtlichen Bericht bleibt immer sichtbar. Der Bericht für morgen erscheint am späten Nachmittag. Gezeigt wird die höchste Stufe aller
   Regionen des Skigebiets, ab Stufe 4 ist ein Tag nie „gut“. Geprüft am 26.12.2026: alle 226 Gebiete mit Region stimmen mit der amtlichen Gesamtdatei überein.

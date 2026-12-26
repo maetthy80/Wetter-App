@@ -9,7 +9,7 @@ const CM_PER_MM = 0.7; // Umrechnung wie bei Open-Meteo, eher vorsichtig
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Wetter für die Mitte des Skigebiets, wenn eins gewählt ist, sonst für den Ort */
-const spot = ({ lat, lon, ski }) => [ski?.lat ?? lat, ski?.lon ?? lon];
+export const spot = ({ lat, lon, ski }) => [ski?.lat ?? lat, ski?.lon ?? lon];
 export const skiKey = (p) => `${spot(p)},${p.ski?.valley},${p.ski?.peak}`;
 
 /** Skigebiete in der Nähe, nächste zuerst */
@@ -43,6 +43,12 @@ export function skiUrl(p) {
 /** Anteil des Niederschlags, der als Schnee fällt: bis 0,5° ganz, ab 2° nichts */
 export const snowShare = (temp) => (temp === null ? null : Math.max(0, Math.min(1, (2 - temp) / 1.5)));
 
+/** Niederschlag in Schnee (cm) und Regen (mm) aufteilen */
+export function snowOf(mm, temp) {
+  const share = snowShare(temp);
+  return { share, snow: mm === null || share === null ? null : mm * share * CM_PER_MM, rain: mm === null || share === null ? null : mm * (1 - share) };
+}
+
 /** Wert in einer Höhe aus den Luftschichten [Höhe, Wert], linear dazwischen. Außerhalb gilt die nächste Schicht */
 export function atHeight(layers, h) {
   const list = layers.filter(([z, v]) => z !== null && v !== null).sort((a, b) => a[0] - b[0]);
@@ -54,7 +60,7 @@ export function atHeight(layers, h) {
 }
 
 /** Symbol passend zu Schnee oder Regen in dieser Höhe, denn das Symbol des Dienstes gilt nur für eine Höhe */
-function codeFor(mm, share, code) {
+export function codeFor(mm, share, code) {
   if (mm === null || mm < 0.1) return code === null || code >= 50 ? 3 : code;
   if (code !== null && code >= 95) return code;
   const step = mm < 1 ? 0 : mm < 4 ? 1 : 2;
@@ -71,9 +77,9 @@ export function parseSki(json, { ski }) {
     const at = (name, k = i) => num(h[name]?.[k]);
     const [t0, t1] = [at('temperature_2m'), at('temperature_2m', i + 1)];
     const mm = at('precipitation', i + 1);
-    const share = snowShare(t0 === null || t1 === null ? t0 : (t0 + t1) / 2);
+    const { share, snow, rain } = snowOf(mm, t0 === null || t1 === null ? t0 : (t0 + t1) / 2);
     return { temp: t0, feels: at('apparent_temperature'), mm, gust: at('wind_gusts_10m', i + 1), wind: at('wind_speed_10m'),
-      snow: mm === null || share === null ? null : mm * share * CM_PER_MM, rain: mm === null || share === null ? null : mm * (1 - share), code: codeFor(mm, share, at('weather_code', i + 1)) };
+      snow, rain, code: codeFor(mm, share, at('weather_code', i + 1)) };
   };
   const hours = [];
   for (let i = 0; i < time0.length - 1; i++) {
@@ -100,12 +106,12 @@ export function rate({ sun, fresh, gust, cloudy, rainPeak, rainValley, falling, 
   const why = [];
   const add = (n, text) => { points += n; why.push(text); };
   if (rainPeak >= 1) add(-3, 'Regen bis auf den Berg'); else if (rainValley >= 1) add(-1, 'im Tal Regen');
-  if (gust >= 75) add(-3, 'Sturm am Berg'); else if (gust >= 55) add(-1, 'windig am Berg');
+  if (gust === null) why.push('Wind unbekannt'); else if (gust >= 75) add(-3, 'Sturm am Berg'); else if (gust >= 55) add(-1, 'windig am Berg');
   if (fresh >= 20) add(2, 'viel frischer Schnee'); else if (fresh >= 5) add(1, 'etwas frischer Schnee');
   if (sun !== null) { if (sun >= 4) add(2, 'viel Sonne'); else if (sun >= 2) add(1, 'etwas Sonne'); else why.push('kaum Sonne'); }
   if (falling >= 5) add(-1, 'starker Schneefall'); else if (cloudy >= 0.5) add(-1, 'Berg in Wolken');
   if (feels !== null && feels <= -25) add(-1, 'sehr kalt');
-  return { points, level: points >= 2 ? 3 : points >= 0 ? 2 : 1, why };
+  return { points, level: points >= 2 ? (gust === null ? 2 : 3) : points >= 0 ? 2 : 1, why };
 }
 
 /** Skitage ab heute. Werte gelten für die Liftzeit, Neuschnee für den ganzen Tag */
@@ -119,11 +125,12 @@ export function skiDays({ hours, tz }, now) {
     const open = all.filter((h) => { const x = Number(time(h.t, tz).slice(0, 2)); return x >= OPEN && x < CLOSE; });
     if (all.length < 20 || open.length < CLOSE - OPEN || open.some((h) => h.peak.temp === null)) continue;
     const start = open[0].t;
+    const before = hours.filter((h) => h.t >= start - 86400 && h.t < start); // die 24 Stunden vor Liftbeginn
     const clouds = pick(open, (h) => h.cloud);
     const d = {
       key, hours: all, over: now >= start + (CLOSE - OPEN) * 3600,
       snowPeak: sum(pick(all, (h) => h.peak.snow)), snowValley: sum(pick(all, (h) => h.valley.snow)),
-      fresh: sum(pick(hours.filter((h) => h.t >= start - 86400 && h.t < start), (h) => h.peak.snow)), // die 24 Stunden vor Liftbeginn
+      fresh: before.length < 20 ? null : sum(pick(before, (h) => h.peak.snow)),
       falling: sum(pick(open, (h) => h.peak.snow)), rainPeak: sum(pick(open, (h) => h.peak.rain)), rainValley: sum(pick(open, (h) => h.valley.rain)),
       sun: pick(open, (h) => h.sun).length ? sum(pick(open, (h) => h.sun)) / 60 : null,
       gust: max(pick(open, (h) => h.peak.gust)), wind: max(pick(open, (h) => h.peak.wind)), feels: min(pick(open, (h) => h.peak.feels)),

@@ -1,7 +1,7 @@
 // Seite "Ski": Überblick über die nächsten Tage und ein Tag Stunde für Stunde, jeweils für Berg und Tal.
 import { LEVEL_NAME, OFFICE, statesOf } from './avalanche.js';
 import { CLOSE, OPEN, bestDay } from './ski.js';
-import { addDays, age, dateTime, dayDate, dayDateLong, dayName, time } from './time.js';
+import { addDays, age, dateTime, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
 import { icon, weatherText } from './weather.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -21,21 +21,21 @@ export function skiRow(ski, days, tz, now) {
   if (!ski) return link('<div><dt>Ski</dt><dd>Berg und Tal einrichten</dd></div>');
   const d = days?.find((x) => !x.over);
   const best = days && bestDay(days);
-  return link(`<div><dt>Berg ${metres(ski.peak)} m</dt><dd>${d ? span(d.peak) : '…'}</dd></div><div><dt>Bester Skitag</dt><dd>${!days ? '…' : best ? dayName(best.key, days[0].key, true) : 'keiner in Sicht'}</dd></div>`);
+  const today = dayKey(now, tz); // beim Ersatz fehlt der heutige Tag
+  return link(`<div><dt>Berg ${metres(ski.peak)} m${d && d.key !== today ? `, ${/^(Heute|Morgen)$/.test(dayName(d.key, today)) ? dayName(d.key, today).toLowerCase() : dayName(d.key, today)}` : ''}</dt><dd>${d ? span(d.peak) : '…'}</dd></div><div><dt>Bester Skitag</dt><dd>${!days ? '…' : best ? dayName(best.key, today, true) : 'keiner in Sicht'}</dd></div>`);
 }
 
 const pair = (ski, d) => `<table class="ski-pair"><thead><tr><td></td><th scope="col">Berg<small>${metres(ski.peak)} m</small></th><th scope="col">Tal<small>${metres(ski.valley)} m</small></th></tr></thead><tbody>
   <tr><th scope="row">Temperatur</th><td><strong>${span(d.peak)}</strong></td><td><strong>${span(d.valley)}</strong></td></tr>
   <tr><th scope="row">Neuschnee</th><td>${cm(d.snowPeak)} cm</td><td>${cm(d.snowValley)} cm</td></tr>
-  <tr><th scope="row">Gefühlt</th><td>bis ${int(d.feels)}°</td><td></td></tr>
-  <tr><th scope="row">Wind</th><td colspan="2">bis ${int(d.wind)}, Böen ${int(d.gust)} km/h</td></tr>
+  <tr><th scope="row">Gefühlt</th><td>${d.feels === null ? '–' : `bis ${int(d.feels)}°`}</td><td></td></tr>
+  <tr><th scope="row">Wind</th><td colspan="2">${d.gust === null ? 'unbekannt' : `bis ${int(d.wind)}, Böen ${int(d.gust)} km/h`}</td></tr>
   <tr><th scope="row">Nullgrad&shy;grenze</th><td colspan="2">${zeroText(d)}</td></tr></tbody></table>`;
 
 const lifts = (d) => (d.gust >= 75 ? '<p class="notice bad"><strong>Sturm am Berg.</strong> Viele Lifte stehen dann vermutlich still. Bitte beim Skigebiet nachsehen.</p>' : d.gust >= 55 ? '<p class="notice">Bei diesen Böen können einzelne Lifte stehen. Bitte beim Skigebiet nachsehen.</p>' : '');
 
 /** Überblick: bester Tag und die nächsten Tage */
-export function skiHomeHtml({ ski, days }) {
-  const today = days[0].key;
+export function skiHomeHtml({ days, today }) {
   const best = bestDay(days);
   const row = (d) => `<li><a href="#/ski/${d.key}"><span class="d-name"><strong>${dayName(d.key, today)}</strong><small>${dayDate(d.key)}</small></span>
     <strong>${dots(d.level)} ${WORD[d.level]}</strong><span class="ski-snow${d.snowPeak >= 1 ? '' : ' none'}">${cm(d.snowPeak)} cm</span><span class="ski-temp">${int(d.peak[0])}°</span><span class="chev" aria-hidden="true">›</span><small class="ski-why">${d.why.join(', ')}</small></a></li>`;
@@ -103,4 +103,7 @@ export function skiForm(ski, elevation, message, listed) {
     <p class="ski-error" role="alert">${esc(message)}</p><button class="btn">${ski ? 'Speichern' : 'Skiwetter anzeigen'}</button>${ski ? '<button type="button" class="link" data-act="ski-off">Skiwetter für diesen Ort ausschalten</button>' : ''}</form>`;
 }
 
-export const skiNote = (at, now) => `<p class="stand">Geladen ${age(at, now)} · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Einschätzung nach einer Faustregel dieser App aus Sonne, Neuschnee, Wind, Wolken und Regen. Ab Lawinenstufe 4 gilt ein Tag nie als gut. Ob Lifte und Pisten offen sind, weiß die App nicht. Neuschnee ist gerechnet, nicht gemessen.</p>`;
+/** Hinweis, dass gerade der Ersatz zu sehen ist */
+export const skiBackupHtml = ({ station: s, coarseFrom }, tz, peak, noToday) => `<p class="notice">Open-Meteo antwortet gerade nicht. Du siehst Ersatzwerte: Temperatur und Schnee von MET Norway, ${s ? `Wind und Sonne von der DWD-Station ${esc(s.name)} (${metres(Math.round(s.height))} m, ${Math.round(s.km)} km entfernt)${peak - s.height > 300 ? '. Sie liegt deutlich tiefer, am Gipfel ist der Wind meist stärker' : ''}` : 'der Wind am Berg ist unbekannt'}. ${noToday ? 'Der heutige Tag fehlt. ' : ''}${coarseFrom ? `Ab ${dayDateLong(dayKey(coarseFrom, tz))} sind die Stundenwerte grob.` : ''}</p>`;
+
+export const skiNote = (at, now, backup) => `<p class="stand">Geladen ${age(at, now)} · ${backup ? `${ext('https://www.met.no/en', 'MET Norway')} (CC BY 4.0) und ${ext('https://www.dwd.de/', 'Deutscher Wetterdienst')} über ${ext('https://brightsky.dev/', 'Bright Sky')}, umgerechnet` : ext('https://open-meteo.com/', 'Open-Meteo.com')}. Einschätzung nach einer Faustregel dieser App aus Sonne, Neuschnee, Wind, Wolken und Regen. Ab Lawinenstufe 4 gilt ein Tag nie als gut. Ob Lifte und Pisten offen sind, weiß die App nicht. Neuschnee ist gerechnet, nicht gemessen.</p>`;

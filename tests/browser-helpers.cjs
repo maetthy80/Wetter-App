@@ -132,3 +132,17 @@ exports.avalanche = (url, ratings = [['considerable', null, '2000'], ['high', '2
   return { bulletins: [{ lang: 'en', publicationTime: start, validTime: { startTime: start, endTime: end }, regions: ids.map((x) => ({ regionID: `AT-${x}` })), avalancheProblems: [{ problemType: 'wind_slab' }],
     dangerRatings: ratings.map(([mainValue, lowerBound, upperBound]) => ({ mainValue, validTimePeriod: 'all_day', ...((lowerBound || upperBound) && { elevation: { ...(lowerBound && { lowerBound }), ...(upperBound && { upperBound }) } }) })) }] };
 };
+
+/** Nachgestelltes MET Norway: erst Stunden, ab Stunde 60 nur noch 6-Stunden-Schritte. 15° auf Meereshöhe, 0,65° kälter je 100 m, ab Stunde 24 fällt 12 Stunden lang 1 mm je Stunde */
+exports.met = (nowMs, url) => {
+  const temp = 15 - Number(new URL(url).searchParams.get('altitude')) * 0.0065;
+  const t0 = Math.ceil(nowMs / 3600000);
+  const first = 60 + ((6 - ((t0 + 60) % 6)) % 6);
+  const at = [...Array.from({ length: first }, (_, i) => i), ...Array.from({ length: 30 }, (_, i) => first + i * 6)];
+  const mm = (i) => (i >= 24 && i < 36 ? 1 : 0);
+  const next = (v) => ({ summary: { symbol_code: 'cloudy' }, details: { precipitation_amount: v } });
+  return { properties: { timeseries: at.map((i) => ({ time: new Date((t0 + i) * 3600000).toISOString().replace('.000Z', 'Z'), data: { instant: { details: { air_temperature: temp, cloud_area_fraction: 60, wind_speed: 2 } },
+    ...(i < first && { next_1_hours: next(mm(i)) }), next_6_hours: next([0, 1, 2, 3, 4, 5].reduce((s, k) => s + mm(i + k), 0)) } })) } };
+};
+exports.mountains = (nowMs) => { const last = new Date(nowMs + 9 * 86400000).toISOString(); const at = (station_name, height, distance, last_record = last) => ({ observation_type: 'forecast', station_name, height, distance, lat: 47.1, lon: 10.3, last_record });
+  return { sources: [at('TAL', 1300, 2000), at('ALTER GIPFEL', 2800, 1000, '2022-05-05T08:00:00+00:00'), at('GALZIG', 2400, 9000)] }; };

@@ -10,6 +10,7 @@ import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } f
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
+import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
 import H from './browser-helpers.cjs';
 import { Particles, RIM } from '../js/wind-particles.js';
@@ -628,4 +629,20 @@ test('Ski: Skigebiete in der Nähe, Lawinenstufe nach Tag, Region und Höhe', as
   const good = [day, '2026-12-27', '2026-12-28'].map((key) => ({ key, level: 3, points: 4, why: ['viel Sonne'] }));
   const rated = withAvalanche(good, { days: { [day]: { level: 5 }, '2026-12-27': { level: 4 } } });
   assert.deepEqual(rated.map((d) => d.level), [1, 2, 3]); assert.equal(rated[2].avalanche, null); assert.equal(bestDay(rated).key, '2026-12-28');
+});
+
+test('Ski-Ersatz: Stunden aus MET Norway, Bergstation, Windchill', () => {
+  const nowMs = Date.parse('2026-12-25T14:20:00Z');
+  const p = { lat: 47.13, lon: 10.27, ski: { valley: 1300, peak: 2800 } };
+  const [valley, peak] = [1300, 2800].map((h) => metHours(H.met(nowMs, `https://x/?altitude=${h}`)));
+  assert.ok(peak.every((x, i) => i === 0 || x.t === peak[i - 1].t + 3600), 'lückenlose Stunden');
+  assert.ok(Math.abs(peak.reduce((s, x) => s + x.mm, 0) - 12) < 1e-9, 'Niederschlag bleibt erhalten'); assert.ok(peak.at(-1).coarse && !peak[0].coarse);
+  const late = metHours({ properties: { timeseries: Array.from({ length: 30 }, (_, i) => ({ time: new Date(nowMs - 1200000 + i * 6 * 3600000).toISOString(), data: { instant: { details: { air_temperature: i * 6 } }, next_6_hours: { details: { precipitation_amount: 6 } } } })) } });
+  assert.deepEqual([late[8].temp, late[8].mm], [8, 1]);
+  assert.throws(() => metHours({})); assert.throws(() => parseBackup({ peak: [], valley: [1] }, p));
+  assert.equal(pickMountain(H.mountains(nowMs), p, nowMs / 1000).name, 'Galzig', 'weder die Talstation noch die stillgelegte'); assert.equal(pickMountain({ sources: [] }, p, 0), null);
+  assert.equal(pickMountain({ sources: H.mountains(nowMs).sources.map((x) => ({ ...x, height: x.height - 700 })) }, p, nowMs / 1000).height, 1700, 'zweite Wahl');
+  assert.ok(Math.abs(windChill(-10, 30) - -19.5) < 0.1); assert.equal(windChill(null, 5), null); assert.equal(windChill(-5, 2), -5);
+  const days = skiDays(parseBackup({ tz: 'Europe/Vienna', valley, peak, air: null }, p), nowMs / 1000);
+  assert.equal(days[0].key, '2026-12-26'); assert.equal(days[0].fresh, null, 'Schnee vor dem Abruf ist unbekannt'); assert.ok(days.every((d) => d.level <= 2 && d.why[0] === 'Wind unbekannt'));
 });
