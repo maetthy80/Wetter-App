@@ -45,13 +45,13 @@ export async function getJson(url) {
  */
 export class Service {
   /** saves(place) = false: Antwort nicht auf dem Gerät speichern, weil sie allein nicht reicht */
-  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false, saves = () => true }) {
-    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest, saves });
+  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false, saves = () => true, keyOf = placeKey }) {
+    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest, saves, keyOf });
     this.entries = new Map();
   }
 
   async restore(place) {
-    const key = placeKey(place);
+    const key = this.keyOf(place);
     if (this.entries.has(key)) return;
     const entry = { data: null, at: null, error: null, tried: 0, loading: false };
     this.entries.set(key, entry);
@@ -65,11 +65,11 @@ export class Service {
   }
 
   cacheKey(key) { return `${this.name}:${this.keepOnlyLatest ? 'latest' : key}`; }
-  get(place) { return this.entries.get(placeKey(place)) ?? null; }
+  get(place) { return this.entries.get(this.keyOf(place)) ?? null; }
 
   /** Lädt, wenn die Daten zu alt sind. Nach Fehlern höchstens alle 2 Minuten, beim Limit alle 30 Minuten. */
   async load(place, force = false) {
-    const key = placeKey(place);
+    const key = this.keyOf(place);
     const known = this.entries.has(key);
     await this.restore(place);
     const entry = this.entries.get(key);

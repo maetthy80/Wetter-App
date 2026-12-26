@@ -22,6 +22,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
 9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten`
+10. Skiwetter (Wunsch vom 26.12.2026, zuerst Österreich): Berg und Tal getrennt, Neuschnee, bester Skitag, eigene Seite `#/ski`
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
@@ -85,6 +86,10 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   „unbekannt“. Formel geeicht am 25.12.2026 (53 Stationen in Deutschland, 28 in Australien, 23 Vorhersagen von September bis Dezember
   2026, ECMWF gegen Messwerte): 81 bzw. 78 % der Fälle lagen innerhalb der Angabe, Ziel 80 %. Sommer in Deutschland ist nicht geprüft.
   Regen ab Tag 8 kaum vorhersagbar: erwartete kein Modell Regen, regnete es an 19 bis 27 % der Tage trotzdem.
+- Skiwetter (`js/ski.js`, `js/ski-view.js`): ein Abruf mit zwei Höhen (`elevation=Tal,Berg`), stündlich. Open-Meteo rechnet nur die Temperatur auf die Höhe um, daher
+  Bergwind und Wolken aus den Luftschichten (900 bis 600 hPa). Schnee aus Niederschlag und Temperatur gerechnet (0,7 cm je mm). Höhen stehen am Ort (`place.ski`),
+  die Startseite bietet es in Österreich ab 450 m an. Die Einschätzung „gut/mittel/schlecht“ ist eine Faustregel der App (`rate`). Lift- und Pistenstatus gibt es nicht frei.
+  Lawinen: nie den Eindruck „keine Gefahr“ erwecken, der Link zum amtlichen Bericht bleibt immer sichtbar. Noch nicht mit echten Daten geprüft (Tageslimit).
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.

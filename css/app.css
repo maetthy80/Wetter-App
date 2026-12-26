@@ -192,7 +192,19 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .tide-days tbody tr { cursor: pointer; } .tide-days tbody tr:active > * { background: var(--line); }
 .tide-hours { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; margin-bottom: -.5rem; border-top: 1px solid var(--line); color: var(--accent); text-decoration: none; } .tide-hours:active { opacity: .6; }
 @media (max-width: 350px) { .tide-list li { font-size: .95rem; } }
-#view-tide .day-head h2 small { display: block; font-size: .95rem; margin: 0; }
+/* Ski */
+.ski-icon { flex: none; width: 2rem; height: 2rem; fill: none; stroke: var(--rain); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ski-best, .ski-day { padding: .8rem 1rem; margin-top: .6rem; } .ski-best p, .ski-day p { margin: 0; } .ski-best .stand { margin-top: .4rem; } .ski-best a { color: var(--accent); display: inline-block; padding: .2rem 0; }
+#view-ski .ski-days a { grid-template-columns: 3.6rem minmax(0, 1fr) 4.2rem 2.9rem .6rem; gap: .1rem .4rem; padding: .5rem .8rem; }
+.ski-days .dots { display: inline-flex; margin: 0 .2rem 0 0; } .ski-days .d-name { grid-row: 1 / 3; } .ski-days .chev { grid-area: 1 / 5 / 3 / 6; } .ski-why { grid-column: 2 / 5; color: var(--muted); font-size: .85rem; line-height: 1.3; }
+.ski-head { display: flex; justify-content: flex-end; gap: .4rem; margin: 0 2.4rem .2rem 0; color: var(--muted); font-size: .78rem; } .ski-head span:last-child { width: 2.4rem; text-align: right; }
+@media (max-width: 350px) { #view-ski .ski-days a { grid-template-columns: 3.6rem minmax(0, 1fr) 3.3rem 2.6rem .5rem; gap: .1rem .2rem; padding: .5rem; } .ski-days { font-size: .95rem; } .ski-head { margin-right: 1.6rem; } }
+.ski-snow, .ski-temp { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; } .ski-snow { color: var(--rain); } .ski-snow.none { color: var(--muted); font-weight: 400; }
+.ski-pair { width: 100%; margin-top: .6rem; border-collapse: collapse; font-variant-numeric: tabular-nums; } .ski-pair th, .ski-pair td { padding: .45rem .3rem .45rem 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.ski-pair thead > tr > * { border-top: 0; } .ski-pair tbody th { width: 6.2rem; font-weight: 400; color: var(--muted); font-size: .9rem; } .ski-pair small { display: block; font-weight: 400; color: var(--muted); }
+.ski-hours { margin-top: .6rem; } .ski-form { padding: .9rem 1rem; margin: 1rem 0; } .ski-form h2 { margin: 0 0 .3rem; } .ski-form > div { display: flex; align-items: center; gap: .8rem; margin-top: .6rem; } .ski-form label { flex: 0 0 3rem; font-weight: 600; }
+.ski-form input { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 .8rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: .6rem; } .ski-error { margin: .5rem 0 0; color: var(--warm); font-weight: 600; } .ski-error:empty { display: none; }
+#view-ski .day-head h2 small, #view-tide .day-head h2 small { display: block; font-size: .95rem; margin: 0; }
 
 .acc { padding: .7rem 1rem; margin: .75rem 0; } .acc .stand { margin: .2rem 0 0; }
 

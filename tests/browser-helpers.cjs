@@ -100,3 +100,24 @@ exports.rainviewer = (nowMs, spots, edge = 999) => {
     },
   };
 };
+
+/** Nachgestelltes Skiwetter für Tal und Berg. Je Tag ab gestern: [Temperatur in 1.000 m, mm je Stunde nachts, mm je Stunde tags, Sonnenminuten, Wind in der Höhe, Wolken in der Höhe] */
+exports.ski = (nowMs, url) => {
+  const q = new URL(url).searchParams;
+  const DAYS = [[0, 0, 0, 20, 20, 50], [1, 0, 0, 10, 25, 60], [-4, 2.5, 3, 0, 85, 100], [-6, 0.5, 0, 55, 15, 5], [13, 0, 4, 0, 50, 100], [2, 0, 0, 30, 60, 30], [-1, 0, 0, 5, 20, 90], [-1, 0, 0, 50, 20, 10], [0, 0, 0, 0, 0, 0]];
+  const start = Date.parse('2026-12-23T23:00:00Z') / 1000 + 86400 * Math.floor((nowMs / 1000 - Date.parse('2026-12-24T23:00:00Z') / 1000) / 86400);
+  const time = Array.from({ length: 216 }, (_, i) => start + i * 3600);
+  const at = (i) => DAYS[Math.min(8, Math.floor(i / 24))];
+  const open = (i) => i % 24 >= 9 && i % 24 < 16;
+  const back = (f) => time.map((_, i) => (i ? f(i - 1) : 0)); // gilt für die vergangene Stunde
+  const mm = (i) => (open(i) ? at(i)[2] : at(i)[1]);
+  return q.get('elevation').split(',').map(Number).map((z) => {
+    const temp = time.map((_, i) => at(i)[0] + 6.5 * (1 - z / 1000) + (open(i) ? 2 : 0));
+    const h = { time, temperature_2m: temp, apparent_temperature: temp.map((t) => t - 6), precipitation: back(mm), weather_code: back((i) => (mm(i) ? 73 : at(i)[3] > 40 ? 0 : 3)),
+      is_day: time.map((_, i) => (i % 24 >= 8 && i % 24 < 17 ? 1 : 0)), sunshine_duration: back((i) => (open(i) ? at(i)[3] * 60 : 0)), wind_speed_10m: time.map(() => 10), wind_gusts_10m: back(() => 18), freezing_level_height: time.map((_, i) => 1000 + at(i)[0] / 0.0065) };
+    for (const [l, height] of [[900, 1000], [850, 1450], [800, 1950], [700, 3000], [600, 4200]]) {
+      h[`geopotential_height_${l}hPa`] = time.map(() => height); h[`cloud_cover_${l}hPa`] = time.map((_, i) => at(i)[5]); h[`wind_speed_${l}hPa`] = time.map((_, i) => at(i)[4]);
+    }
+    return { timezone: 'Europe/Vienna', elevation: z, hourly: h };
+  });
+};

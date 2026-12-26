@@ -9,6 +9,8 @@ import { chartHtml, hourAtX } from '../js/day-chart.js';
 import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
+import { atHeight, bestDay, checkHeights, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
+import H from './browser-helpers.cjs';
 import { Particles, RIM } from '../js/wind-particles.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
 import { pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
@@ -573,4 +575,27 @@ test('Windkarte: Zahlen stehen bei jedem Zoom ähnlich dicht und zeigen den Wert
     const at = blend((x + 0.5) * 10 / w, (y + 0.5) * 14 / h, grid).reduce((s, [k, g]) => s + v[k] * g, 0);
     assert.ok([-1, 0, 1].some((d) => windColor(at + d / 2) === px[y * w + x]));
   }
+});
+
+test('Ski: Schnee und Regen je Höhe, Bergwind aus den Luftschichten, Einschätzung', () => {
+  assert.deepEqual([-3, 0.5, 1.25, 2, 8, null].map(snowShare), [1, 1, 0.5, 0, 0, null]);
+  assert.equal(atHeight([[3000, 60], [1000, 20], [2000, null]], 2500), 50);
+  assert.deepEqual([500, 5000].map((h) => atHeight([[1000, 20], [3000, 60]], h)), [20, 60]); assert.equal(atHeight([[null, 5]], 100), null);
+  assert.deepEqual(checkHeights('1304', '2811'), { valley: 1304, peak: 2811 });
+  for (const bad of [['', '2000'], ['900', 'x'], ['2000', '1500'], ['-5', '900'], ['900', '5000']]) assert.equal(typeof checkHeights(...bad), 'string');
+
+  const place = { lat: 47.13, lon: 10.27, ski: { valley: 1300, peak: 2800 } };
+  const url = new URL(skiUrl(place)); assert.equal(url.searchParams.get('elevation'), '1300,2800'); assert.equal(url.searchParams.get('latitude'), '47.13,47.13');
+  const now = Date.parse('2026-12-25T14:20:00Z');
+  const data = parseSki(H.ski(now, url.href), place); const days = skiDays(data, now / 1000);
+  assert.deepEqual(days.map((d) => d.key), ['25', '26', '27', '28', '29', '30', '31'].map((d) => `2026-12-${d}`));
+  const [fri, sat, sun, mon] = days;
+  assert.ok(Math.abs(sat.snowPeak - (17 * 2.5 + 7 * 3) * 0.7) < 1e-6, String(sat.snowPeak)); assert.equal(sat.gust, 85);
+  assert.ok(Math.abs(sun.fresh - (7 * 3 + 8 * 2.5 + 9 * 0.5) * 0.7) < 1e-6, 'Neuschnee der 24 Stunden vor Liftbeginn');
+  assert.ok(mon.rainValley === 28 && mon.rainPeak > 20 && mon.why[0] === 'Regen bis auf den Berg'); // Tauwetter: 13° in 1.000 m
+  assert.equal(bestDay(days), sun); assert.equal(fri.over, false); assert.equal(skiDays(data, now / 1000 + 3600)[0].over, true, 'ab 16 Uhr ist der Skitag vorbei');
+  const base = { sun: 0, fresh: 0, gust: 20, cloudy: 0, rainPeak: 0, rainValley: 0, falling: 0, feels: -5 };
+  assert.equal(rate({ ...base, sun: 6 }).level, 3); assert.equal(rate({ ...base, sun: 6, gust: 90 }).level, 1); assert.equal(rate(base).level, 2); assert.equal(rate({ ...base, sun: null }).why.includes('kaum Sonne'), false);
+  assert.equal(bestDay(days.map((d) => ({ ...d, level: 1 }))), null);
+  for (const bad of [null, {}, [{}], [{ hourly: { time: [1] } }, {}]]) assert.throws(() => parseSki(bad, place));
 });
