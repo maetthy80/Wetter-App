@@ -1,6 +1,7 @@
 // Seite "Ski": Überblick über die nächsten Tage und ein Tag Stunde für Stunde, jeweils für Berg und Tal.
+import { LEVEL_NAME, OFFICE, statesOf } from './avalanche.js';
 import { CLOSE, OPEN, bestDay } from './ski.js';
-import { age, dayDate, dayDateLong, dayName, time } from './time.js';
+import { addDays, age, dateTime, dayDate, dayDateLong, dayName, time } from './time.js';
 import { icon, weatherText } from './weather.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -54,13 +55,52 @@ export function skiDayHtml({ ski, day, tz, now }) {
     <p class="stand">Temperatur und Wind oben gelten für ${OPEN} bis ${CLOSE} Uhr, Neuschnee für den ganzen Tag. „Frischer Schnee“ zählt die 24 Stunden vor ${OPEN} Uhr. Böen in km/h.</p>`;
 }
 
-export const AVALANCHE = '<p class="notice"><strong>Lawinenlage:</strong> Diese App zeigt keine Lawinengefahr. Abseits gesicherter Pisten gilt der <a href="https://www.lawinen.at/" target="_blank" rel="noopener">amtliche Lawinenbericht</a>.</p>';
+// ---------- Lawinen ----------
+const ext = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const badge = (l) => `<span class="av-level l${l}">${l}</span>`;
+const NOT_SAFE = 'Das heißt nicht, dass keine Gefahr besteht.';
 
-export function skiForm(ski, elevation, message) {
+function avalancheDay(d, label, evening) {
+  const line = (text) => `<div class="av-day"><p><strong>${label}</strong></p><p>${text}</p></div>`;
+  if (!d || d.state === 'error') return line(`Der Bericht konnte nicht geladen werden. ${NOT_SAFE}`);
+  if (d.state === 'none') return line(evening ? 'Der Bericht erscheint meist am späten Nachmittag des Vortags.' : `Es ist kein Bericht veröffentlicht. ${NOT_SAFE}`);
+  if (!d.level) return line(`Der Bericht nennt für dieses Gebiet keine Stufe. ${NOT_SAFE}`);
+  const parts = d.parts.length > 1 || d.parts[0].where !== 'in allen Höhen' || d.parts[0].when ? d.parts.map((x) => `Stufe ${x.level} ${[x.where, x.when].filter(Boolean).join(' ')}`).join('<br>') : '';
+  return `<div class="av-day">${badge(d.level)}<p><strong>${label}: ${LEVEL_NAME[d.level]}</strong> <small>(Stufe ${d.level} von 5)</small>${parts ? `<br>${parts}` : ''}${d.problems.length ? `<br>Problem: ${d.problems.join(', ')}` : ''}${d.complete ? '' : '<br>Für einen Teil des Gebiets fehlt die Stufe.'}</p></div>`;
+}
+
+/** Lawinengefahr für heute und morgen oder für einen Tag. entry: Stand des Dienstes, null ohne gewähltes Skigebiet */
+export function avalancheHtml({ ski, entry, today, day, now, tz, retry }) {
+  const states = statesOf(ski?.regions);
+  const box = (inner) => `<section class="card avalanche" aria-label="Lawinengefahr"><h2>Lawinengefahr <small>abseits gesicherter Pisten</small></h2>${inner}</section>`;
+  const official = states.length ? states.map((x) => ext(OFFICE[x][1], `Bericht ${OFFICE[x][0]}`)).join(' · ') : ext('https://www.lawinen.at/', 'Amtlicher Lawinenbericht');
+  if (!states.length) return box(`<p>${ski?.name ? 'Für dieses Skigebiet kennt die App keinen Lawinenbericht.' : 'Die Stufe zeigt die App nur für ein ausgewähltes Skigebiet in Österreich.'} ${NOT_SAFE}</p><p>${official}</p>`);
+  const [data, error] = [entry?.data, entry?.error];
+  const bad = error ? `<p class="av-bad" role="alert"><strong>Der Lawinenbericht konnte nicht ${data ? 'aktualisiert' : 'geladen'} werden.</strong> ${data ? `Stand der Daten: ${dateTime(entry.at, tz, now)} Uhr.` : NOT_SAFE} ${retry}</p>` : '';
+  if (!data) return box(`${bad || '<p>Lawinenbericht wird geladen …</p>'}<p>${official}</p>`);
+  const next = addDays(today, 1);
+  const known = [today, next];
+  if (day && !known.includes(day)) return box(`<p>Für diesen Tag gibt es noch keinen Bericht. Er erscheint meist am späten Nachmittag des Vortags.</p><p>${official}</p>`);
+  const shown = day ? [day] : known;
+  const at = Math.max(0, ...shown.map((k) => data.days[k]?.published ?? 0));
+  return box(`${bad}${shown.map((k) => avalancheDay(data.days[k], dayName(k, today), k === next)).join('')}
+    ${ski.abroad ? '<p>Gilt nur für den österreichischen Teil des Skigebiets.</p>' : ''}<p>${official}</p>
+    <p class="stand">${at ? `Ausgegeben ${dateTime(at, tz, now)} Uhr. ` : ''}Quelle: Lawinenwarndienst ${states.map((x) => OFFICE[x][0]).join(', ')} über ${ext('https://avalanche.report/', 'avalanche.report')}, ${ext('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}, gekürzt. Gezeigt ist die höchste Stufe im Bereich des Skigebiets.</p>`);
+}
+
+// ---------- Einrichten ----------
+export function skiAreasHtml(areas, ski) {
+  if (areas === null) return '<p class="notice">Skigebiete werden geladen …</p>';
+  if (!areas.length) return '';
+  return `<section aria-label="Skigebiete in der Nähe"><h2>Skigebiet wählen</h2><ul class="card ski-areas">${areas.map((a) => `<li><button type="button" data-act="ski-area" data-name="${esc(a.n)}"${a.n === ski?.name ? ' aria-current="true"' : ''}><strong>${esc(a.n)}</strong><small>${metres(a.v)} bis ${metres(a.p)} m${a.slopes ? ` · ${a.slopes} km Pisten` : ''} · ${a.km < 1 ? 'hier' : `${Math.round(a.km)} km entfernt`}</small></button></li>`).join('')}</ul>
+    <p class="stand">Skigebiete: ${ext('https://openskimap.org/', 'OpenSkiMap')}, © ${ext('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (ODbL). Höhen und Längen ohne Gewähr.</p></section>`;
+}
+
+export function skiForm(ski, elevation, message, listed) {
   const field = (id, label, value, hint) => `<label for="ski-${id}">${label}</label><input id="ski-${id}" name="${id}" type="number" inputmode="numeric" min="0" max="4000" step="1" required value="${value ?? ''}" placeholder="${hint}">`;
-  return `<form class="card ski-form" data-form="ski" novalidate><h2>${ski ? 'Höhen ändern' : 'Skigebiet einrichten'}</h2><p>Höhe der Tal- und der Bergstation in Metern. Sie stehen auf dem Pistenplan.</p>
+  return `<form class="card ski-form" data-form="ski" novalidate><h2>${ski ? 'Höhen ändern' : listed ? 'Nicht dabei? Höhen eingeben' : 'Skigebiet einrichten'}</h2><p>Höhe der Tal- und der Bergstation in Metern. Sie stehen auf dem Pistenplan.</p>
     <div>${field('valley', 'Tal', ski?.valley ?? (elevation === null ? null : Math.round(elevation)), 'z. B. 1300')}</div><div>${field('peak', 'Berg', ski?.peak, 'z. B. 2800')}</div>
     <p class="ski-error" role="alert">${esc(message)}</p><button class="btn">${ski ? 'Speichern' : 'Skiwetter anzeigen'}</button>${ski ? '<button type="button" class="link" data-act="ski-off">Skiwetter für diesen Ort ausschalten</button>' : ''}</form>`;
 }
 
-export const skiNote = (at, now) => `<p class="stand">Geladen ${age(at, now)} · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Einschätzung nach einer Faustregel dieser App aus Sonne, Neuschnee, Wind, Wolken und Regen. Ob Lifte und Pisten offen sind, weiß die App nicht. Neuschnee ist gerechnet, nicht gemessen.</p>`;
+export const skiNote = (at, now) => `<p class="stand">Geladen ${age(at, now)} · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Einschätzung nach einer Faustregel dieser App aus Sonne, Neuschnee, Wind, Wolken und Regen. Ab Lawinenstufe 4 gilt ein Tag nie als gut. Ob Lifte und Pisten offen sind, weiß die App nicht. Neuschnee ist gerechnet, nicht gemessen.</p>`;

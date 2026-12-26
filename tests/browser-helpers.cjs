@@ -121,3 +121,14 @@ exports.ski = (nowMs, url) => {
     return { timezone: 'Europe/Vienna', elevation: z, hourly: h };
   });
 };
+
+const areas = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../data/ski-at.json'), 'utf8'));
+/** Nachgestellter Lawinenbericht, aufgebaut wie die echten Dateien (abgerufen am 26.12.2026). ratings: [[Stufe, untere Grenze, obere Grenze]] */
+exports.avalanche = (url, ratings = [['considerable', null, '2000'], ['high', '2000', null]], only = null) => {
+  const [, day, state] = /\/(\d{4}-\d\d-\d\d)-AT-(\d\d)\.json$/.exec(url);
+  const end = `${day}T16:00:00+00:00`;
+  const start = new Date(Date.parse(end) - 86400000).toISOString().replace('.000Z', '+00:00');
+  const ids = [...new Set(areas.flatMap((a) => a.a))].filter((x) => x.startsWith(state) && (!only || only.includes(x)));
+  return { bulletins: [{ lang: 'en', publicationTime: start, validTime: { startTime: start, endTime: end }, regions: ids.map((x) => ({ regionID: `AT-${x}` })), avalancheProblems: [{ problemType: 'wind_slab' }],
+    dangerRatings: ratings.map(([mainValue, lowerBound, upperBound]) => ({ mainValue, validTimePeriod: 'all_day', ...((lowerBound || upperBound) && { elevation: { ...(lowerBound && { lowerBound }), ...(upperBound && { upperBound }) } }) })) }] };
+};

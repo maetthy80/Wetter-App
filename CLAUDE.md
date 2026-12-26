@@ -89,7 +89,12 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Skiwetter (`js/ski.js`, `js/ski-view.js`): ein Abruf mit zwei Höhen (`elevation=Tal,Berg`), stündlich. Open-Meteo rechnet nur die Temperatur auf die Höhe um, daher
   Bergwind und Wolken aus den Luftschichten (900 bis 600 hPa). Schnee aus Niederschlag und Temperatur gerechnet (0,7 cm je mm). Höhen stehen am Ort (`place.ski`),
   die Startseite bietet es in Österreich ab 450 m an. Die Einschätzung „gut/mittel/schlecht“ ist eine Faustregel der App (`rate`). Lift- und Pistenstatus gibt es nicht frei.
-  Lawinen: nie den Eindruck „keine Gefahr“ erwecken, der Link zum amtlichen Bericht bleibt immer sichtbar. Noch nicht mit echten Daten geprüft (Tageslimit).
+  Das Wetter der Ski-Seite ist noch nicht mit echten Daten geprüft (Tageslimit von Open-Meteo).
+- Lawinenstufen (`js/avalanche.js`): `https://static.avalanche.report/eaws_bulletins/TAG/TAG-AT-02.json` bis `-08`, CORS geprüft am 26.12.2026, CC BY 4.0 (Quelle nennen). Fehlt etwas,
+  heißt es „unbekannt“, NIE „keine Gefahr“; der Link zum amtlichen Bericht bleibt immer sichtbar. Der Bericht für morgen erscheint am späten Nachmittag. Gezeigt wird die höchste Stufe aller
+  Regionen des Skigebiets, ab Stufe 4 ist ein Tag nie „gut“. Geprüft am 26.12.2026: alle 226 Gebiete mit Region stimmen mit der amtlichen Gesamtdatei überein.
+- Skigebiete: `data/ski-at.json` (229 Gebiete, OpenSkiMap/OpenStreetMap, ODbL; Lawinenregionen eaws-regions, CC0), erzeugt mit `tools/build-ski.mjs`. Die Regionen ändern sich gelegentlich
+  zum Saisonbeginn, dann neu erzeugen. Manche Gebiete sind nur als Punkt erfasst, dort gilt ein Umkreis nach Pistenlänge.
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.

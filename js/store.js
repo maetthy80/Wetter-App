@@ -35,7 +35,7 @@ export async function getJson(url) {
     if (/not covered|outside/i.test(detail)) throw new ServiceError('Ort liegt außerhalb des Gebiets', 'uncovered');
     if (/no sources/i.test(detail)) throw new ServiceError('Der DWD hat keine Station in der Nähe dieses Ortes', 'uncovered');
   }
-  if (!res.ok) throw new ServiceError(`Der Dienst meldet einen Fehler (${res.status})`);
+  if (!res.ok) throw Object.assign(new ServiceError(`Der Dienst meldet einen Fehler (${res.status})`), { status: res.status });
   try { return await res.json(); } catch { throw new ServiceError('Die Antwort des Dienstes ist unlesbar'); }
 }
 
@@ -45,8 +45,8 @@ export async function getJson(url) {
  */
 export class Service {
   /** saves(place) = false: Antwort nicht auf dem Gerät speichern, weil sie allein nicht reicht */
-  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false, saves = () => true, keyOf = placeKey }) {
-    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest, saves, keyOf });
+  constructor({ name, url, parse, maxAge, onChange, keepOnlyLatest = false, saves = () => true, keyOf = placeKey, fetch = async (p, now) => getJson(await url(p, now)) }) {
+    Object.assign(this, { name, url, parse, maxAge, onChange, keepOnlyLatest, saves, keyOf, fetch });
     this.entries = new Map();
   }
 
@@ -83,7 +83,7 @@ export class Service {
     entry.loading = true;
     this.onChange(place);
     try {
-      const json = await getJson(await this.url(place, now));
+      const json = await this.fetch(place, now);
       const data = await this.parse(json, place);
       Object.assign(entry, { data, at: nowSec(), error: null });
       if (this.saves(place)) write(this.cacheKey(key), { key, at: entry.at, json });

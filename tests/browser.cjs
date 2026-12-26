@@ -31,12 +31,13 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.has('elevation'), answer('ski'));
+  await page.route('https://static.avalanche.report/**', answer('avalanche'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
   await page.route('https://api.brightsky.dev/radar**', answer('radar'));
   await page.route('https://api.rainviewer.com/**', answer('rvIndex'));
@@ -313,14 +314,14 @@ const tests = {
   async 'Ski: einrichten, Berg und Tal, bester Tag, Ausfall, nur in den Bergen'(b, url) {
     const ORT = { id: 's', name: 'St. Anton am Arlberg', region: 'Tirol, Österreich', lat: 47.13, lon: 10.27, tz: 'Europe/Vienna', elev: 1304 };
     const p = await open(b, url, { place: ORT });
-    await p.sees('.now', 'Berg und Tal einrichten'); await p.click('.now-sky[href="#/ski"]'); await p.sees('#view-ski', 'Skigebiet einrichten');
+    await p.sees('.now', 'Berg und Tal einrichten'); await p.click('.now-sky[href="#/ski"]'); await p.sees('#view-ski', 'Skigebiet wählen');
     assert.equal(await p.inputValue('#ski-valley'), '1304', 'Höhe des Ortes ist vorgeschlagen');
     await p.click('.ski-form .btn'); await p.sees('.ski-error', 'beide Höhen'); await p.fill('#ski-peak', '900'); await p.click('.ski-form .btn'); await p.sees('.ski-error', 'höher liegen');
     await p.fill('#ski-peak', '2811'); await p.click('.ski-form .btn');
     await p.sees('.ski-best', 'Bester Skitag: Sonntag, 27. Dezember'); await p.sees('.ski-best', 'viel frischer Schnee, viel Sonne'); assert.equal(await p.locator('.ski-days li').count(), 7);
     const day = (n) => p.locator('.ski-days li').nth(n).innerText();
     assert.match(await day(1), /Morgen[^]*schlecht[^]*Sturm am Berg/); assert.match(await day(3), /schlecht[^]*Regen bis auf den Berg/);
-    await p.sees('#view-ski', 'keine Lawinengefahr'); await p.sees('#view-ski', 'Ob Lifte und Pisten offen sind, weiß die App nicht');
+    await p.sees('.avalanche', 'nur für ein ausgewähltes Skigebiet'); await p.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); await p.sees('#view-ski', 'Ob Lifte und Pisten offen sind, weiß die App nicht');
     await p.locator('.ski-days li a').nth(1).click(); await p.sees('#view-ski .day-head', 'Morgen, Samstag, 26. Dezember');
     await p.sees('.ski-pair', '2.811 m'); await p.sees('.ski-pair', 'Böen 85 km/h'); await p.sees('#view-ski', 'Viele Lifte stehen dann vermutlich still'); assert.equal(await p.locator('.ski-hours tbody tr').count(), 13);
     const noon = await p.locator('.ski-hours tbody tr').nth(6).innerText(); assert.match(noon.replace(/\s+/g, ' '), /12:00 .*−14° −4° 2 85/);
@@ -330,7 +331,7 @@ const tests = {
     await p.later(86400000); await p.reload(); await p.sees('.ski-days li', 'Heute'); assert.equal(await p.locator('.ski-days li').count(), 7);
     await p.later(9 * 86400000); await p.reload(); await p.sees('#view-ski', 'nicht geladen'); assert.equal(await p.locator('.ski-days').count(), 0);
     // Erneutes Hinzufügen des Orts behält die Höhen, Ausschalten entfernt sie
-    await p.click('[data-act=ski-off]'); await p.sees('.now', 'Berg und Tal einrichten'); await p.done();
+    await p.click('[data-act=ski-edit]'); await p.click('[data-act=ski-off]'); await p.sees('.now', 'Berg und Tal einrichten'); await p.done();
     for (const [place, n] of [[KASSEL, 0], [{ ...ORT, name: 'Wien', lat: 48.2, lon: 16.4, elev: 171 }, 0], [{ ...KASSEL, ski: { valley: 600, peak: 840 } }, 1]]) {
       const o = await open(b, url, { place, width: 320 }); await o.sees('.now', 'Sonnenaufgang'); assert.equal(await o.locator('.now-sky[href="#/ski"]').count(), n, place.name);
       for (const hash of n ? ['#/ski', '#/ski/2026-12-26'] : []) { await o.evaluate((x) => { location.hash = x; }, hash); await o.sees('#view-ski', 'Neuschnee'); assert.ok(await o.evaluate(() => document.documentElement.scrollWidth) <= 320, hash); }
@@ -344,6 +345,35 @@ const tests = {
       }
       await o.done();
     }
+  },
+
+  async 'Ski: Gebiet wählen, Lawinenstufe, Ausfall heißt nie "keine Gefahr"'(b, url) {
+    const ORT = { id: 's', name: 'Ischgl', region: 'Tirol, Österreich', lat: 47.013, lon: 10.29, tz: 'Europe/Vienna', elev: 1360 };
+    const CALM = [['moderate', null, null]];
+    const asked = [];
+    const p = await open(b, url, { place: ORT, hash: '#/ski', mocks: { avalanche: (u) => { asked.push(u); return { json: H.avalanche(u, u.includes('12-26') ? undefined : CALM) }; } } });
+    await p.sees('.ski-areas', 'Silvretta Arena Ischgl/Samnaun'); assert.equal(asked.length, 0);
+    await p.locator('.ski-areas button', { hasText: 'Silvretta Arena' }).click();
+    await p.sees('#view-ski h2', 'Silvretta Arena'); await p.sees('.ski-best', 'Bester Skitag: Sonntag'); await p.sees('.avalanche', 'Heute: mäßig');
+    const box = (await p.locator('.avalanche').innerText()).replace(/\s+/g, ' ');
+    assert.match(box, /Morgen: groß \(Stufe 4 von 5\) Stufe 4 über 2000 m Stufe 3 unter 2000 m Problem: Triebschnee/); assert.match(box, /nur für den österreichischen Teil/); assert.match(box, /Ausgegeben .*Lawinenwarndienst Tirol/);
+    assert.match(await p.locator('.ski-days li').nth(1).innerText(), /Lawinengefahr groß/); assert.equal(asked.length, 2, asked.join());
+    const saved = await p.evaluate(() => JSON.parse(localStorage['wetter-app:places'])[0].ski); assert.equal(saved.peak, 2868); assert.ok(saved.regions.includes('07-13'));
+    await p.evaluate(() => { location.hash = '#/ski/2026-12-26'; }); await p.sees('.avalanche', 'Morgen: groß'); assert.equal(await p.locator('.av-level').count(), 1);
+    await p.evaluate(() => { location.hash = '#/ski/2026-12-28'; }); await p.sees('.avalanche', 'noch keinen Bericht'); assert.equal(await p.locator('.av-level').count(), 0);
+    // Höhen ändern behält das Gebiet
+    await p.evaluate(() => { location.hash = '#/ski'; }); await p.click('[data-act=ski-edit]'); await p.fill('#ski-peak', '2700'); await p.click('.ski-form .btn'); await p.click('[data-nav=home]'); await p.sees('.now', 'Berg 2.700 m');
+    // Ausfall mit alten Daten: Stand und Uhrzeit, am nächsten Tag gilt der gestrige Bericht für morgen, übermorgen ist nichts mehr bekannt
+    p.m.avalanche = () => ({ status: 500 }); await p.evaluate(() => { location.hash = '#/ski'; }); await p.later(3 * 3600000); await p.reload(); await p.sees('.av-bad', 'nicht aktualisiert'); await p.sees('.avalanche', 'Heute: mäßig');
+    await p.later(86400000); await p.reload(); await p.sees('.avalanche', 'Heute: groß'); await p.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); assert.equal(await p.locator('.av-level').count(), 1);
+    await p.later(86400000); await p.reload(); await p.sees('.av-bad', 'nicht aktualisiert'); assert.equal(await p.locator('.av-level').count(), 0); await p.done();
+    // Ausfall ohne Daten, nicht erschienen, Gebiet fehlt im Bericht, veralteter Inhalt
+    const SKI = { ...ORT, ski: { name: 'X', valley: 1400, peak: 2800, regions: ['07-13', '07-12'] } };
+    for (const [answer, text] of [[() => ({ status: 500 }), 'nicht geladen werden'], [() => ({ status: 404 }), 'kein Bericht veröffentlicht'], [(u) => ({ json: H.avalanche(u, CALM, []) }), 'keine Stufe'], [(u) => ({ json: H.avalanche(u.replace(/2026-12-2\d-AT/, '2026-12-20-AT')) }), 'keine Stufe'], [() => ({ json: { x: 1 } }), 'nicht geladen werden']]) {
+      const o = await open(b, url, { place: SKI, hash: '#/ski', width: 320, mocks: { avalanche: answer } }); await o.sees('.avalanche', text); await o.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); await o.sees('.ski-best', 'Bester Skitag');
+      assert.equal(await o.locator('.av-level').count(), 0); assert.ok(await o.evaluate(() => document.documentElement.scrollWidth) <= 320); await o.done();
+    }
+    const part = await open(b, url, { place: SKI, hash: '#/ski', mocks: { avalanche: (u) => ({ json: H.avalanche(u, CALM, ['07-13']) }) } }); await part.sees('.avalanche', 'Für einen Teil des Gebiets fehlt die Stufe'); await part.done();
   },
 
   async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {

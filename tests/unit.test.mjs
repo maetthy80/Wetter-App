@@ -9,7 +9,8 @@ import { chartHtml, hourAtX } from '../js/day-chart.js';
 import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
-import { atHeight, bestDay, checkHeights, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
+import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
+import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
 import H from './browser-helpers.cjs';
 import { Particles, RIM } from '../js/wind-particles.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
@@ -598,4 +599,33 @@ test('Ski: Schnee und Regen je Höhe, Bergwind aus den Luftschichten, Einschätz
   assert.equal(rate({ ...base, sun: 6 }).level, 3); assert.equal(rate({ ...base, sun: 6, gust: 90 }).level, 1); assert.equal(rate(base).level, 2); assert.equal(rate({ ...base, sun: null }).why.includes('kaum Sonne'), false);
   assert.equal(bestDay(days.map((d) => ({ ...d, level: 1 }))), null);
   for (const bad of [null, {}, [{}], [{ hourly: { time: [1] } }, {}]]) assert.throws(() => parseSki(bad, place));
+});
+
+test('Ski: Skigebiete in der Nähe, Lawinenstufe nach Tag, Region und Höhe', async () => {
+  const areas = JSON.parse(readFileSync(new URL('../data/ski-at.json', import.meta.url)));
+  assert.ok(areas.length > 200); for (const a of areas) assert.ok(a.n && a.lat > 46.3 && a.lat < 49.1 && a.lon > 9.4 && a.lon < 17.2 && a.p - a.v >= 150 && a.p < 3500 && a.a.every((r) => /^0[2-8]-\d\d(-\d\d)*$/.test(r)), a.n);
+  assert.ok(nearAreas(areas, { lat: 46.968, lon: 11.008 }).some((a) => a.n === 'Sölden')); assert.equal(nearAreas(areas, { lat: 51.3, lon: 9.5 }).length, 0);
+  const ischgl = areaToSki(nearAreas(areas, { lat: 47.013, lon: 10.29 })[0]); assert.ok(ischgl.name.includes('Ischgl') && ischgl.abroad && ischgl.regions.includes('07-13'));
+  const own = new URL(skiUrl({ lat: 47.013, lon: 10.29, ski: ischgl })); assert.equal(own.searchParams.get('latitude'), `${ischgl.lat},${ischgl.lat}`, 'Wetter für das Skigebiet, nicht für den Ort');
+
+  const day = '2026-12-26';
+  const file = (state, ratings, only) => H.avalanche(`x/${day}-AT-${state}.json`, ratings, only);
+  const two = dayLevel({ '07': file('07', [['low', null, null]]), '08': file('08') }, ['07-07', '08-03-01'], day);
+  assert.equal(two.level, 4, 'höchste Stufe zählt'); assert.deepEqual(two.parts.map((p) => `${p.level} ${p.where}`), ['4 über 2000 m', '3 unter 2000 m']); assert.equal(two.complete, true);
+  assert.equal(dayLevel({ '08': file('08', [['very_high', 'treeline', null]]) }, ['08-03-01'], day).parts[0].where, 'über der Waldgrenze');
+  assert.equal(dayLevel({ '07': file('07', undefined, ['07-07']) }, ['07-07', '07-10'], day).complete, false);
+  for (const files of [{}, { '07': null }, { '07': file('07', undefined, []) }, { '07': file('07', [['no_rating', null, null]]) }, { '07': H.avalanche('x/2026-12-20-AT-07.json') }]) assert.equal(dayLevel(files, ['07-07'], day), null);
+  assert.throws(() => dayLevel({ '07': {} }, ['07-07'], day));
+
+  // Bericht für morgen fehlt noch: "none". Ausfall heute: Fehler, nie eine leere Antwort
+  const now = Date.parse('2026-12-26T10:00:00Z') / 1000;
+  const get = (status) => async (u) => { if (u.includes('/2026-12-27/')) throw Object.assign(new Error('x'), { status }); return H.avalanche(u); };
+  const place = { ski: { regions: ['07-07'] } };
+  assert.deepEqual(await fetchAvalanche(place, now, get(404)).then((r) => [r.days[day].level, r.days['2026-12-27'].state]), [4, 'none']);
+  assert.equal((await fetchAvalanche(place, now, get(500))).days['2026-12-27'].state, 'error');
+  await assert.rejects(fetchAvalanche(place, now, async () => { throw Object.assign(new Error('x'), { status: 500 }); }));
+
+  const good = [day, '2026-12-27', '2026-12-28'].map((key) => ({ key, level: 3, points: 4, why: ['viel Sonne'] }));
+  const rated = withAvalanche(good, { days: { [day]: { level: 5 }, '2026-12-27': { level: 4 } } });
+  assert.deepEqual(rated.map((d) => d.level), [1, 2, 3]); assert.equal(rated[2].avalanche, null); assert.equal(bestDay(rated).key, '2026-12-28');
 });

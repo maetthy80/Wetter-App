@@ -12,8 +12,9 @@ import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
 import { TIDE_DATA, pickTide, tideMatters, tideModel, tilesFor } from './tides.js';
 import { tideHtml, tideRow, tideText } from './tide-view.js';
-import { checkHeights, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
-import { AVALANCHE, skiDayHtml, skiForm, skiHomeHtml, skiNote, skiRow } from './ski-view.js';
+import { avKey, fetchAvalanche, parseAvalanche, statesOf, withAvalanche } from './avalanche.js';
+import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
+import { avalancheHtml, skiAreasHtml, skiDayHtml, skiForm, skiHomeHtml, skiNote, skiRow } from './ski-view.js';
 import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
@@ -41,9 +42,9 @@ function savePlaces() {
   storageBroken = !(write('places', places) && write('active', activeId));
   if (storageBroken) toast('Orte konnten nicht gespeichert werden.');
   // Daten gelöschter Orte entfernen
-  const keep = new Set(places.flatMap((p) => [placeKey(p), skiKey(p)]));
+  const keep = new Set(places.flatMap((p) => [placeKey(p), skiKey(p), avKey(p)]));
   for (const k of storedKeys()) {
-    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy|tide|ski):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy|tide|ski|avalanche):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -69,6 +70,7 @@ const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseF
 const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
 const accuracy = new Service({ name: 'accuracy', url: accuracyUrl, parse: parseAccuracy, maxAge: 3 * 3600, onChange }); // Vergleich der Modelle
 const ski = new Service({ name: 'ski', url: skiUrl, parse: parseSki, maxAge: 60 * 60, onChange, keyOf: skiKey });
+const avalanche = new Service({ name: 'avalanche', fetch: (p, now) => fetchAvalanche(p, now, getJson), parse: parseAvalanche, maxAge: 60 * 60, onChange, keyOf: avKey });
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
@@ -172,12 +174,31 @@ function renderTide(p, day) {
 /** Für Orte in den österreichischen Bergen bietet die Startseite Skiwetter an, sonst nur, wenn es eingerichtet ist */
 const skiCountry = (p) => placeArea(p).country === 'Österreich' && (elevationOf(p) ?? 0) >= 450;
 let skiError = '';
+let skiEdit = false; // Gebiet oder Höhen ändern ist aufgeklappt
+let skiAreas = null; // Liste der Skigebiete, erst beim Einrichten geladen
+const avalancheOf = (p) => (statesOf(p.ski?.regions).length ? avalanche.get(p) : null);
+function loadAreas() {
+  if (skiAreas) return;
+  skiAreas = { list: null };
+  fetch('./data/ski-at.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((list) => { skiAreas = { list }; }, () => { skiAreas = { list: [] }; setTimeout(() => { skiAreas = null; }, 5000); })
+    .then(() => { if (route().view === 'ski') render(); });
+}
+function setSki(p, value) {
+  p.ski = value;
+  skiError = ''; skiEdit = false;
+  savePlaces();
+  document.activeElement?.blur();
+  render();
+  scrollTo(0, 0);
+  refresh();
+}
 let skiCache = null;
 function skiOf(p, now) {
   const e = p.ski ? ski.get(p) : null;
   if (!e?.data) return null;
-  const id = `${skiKey(p)} ${e.at} ${Math.floor(now / 3600)}`;
-  if (skiCache?.id !== id) skiCache = { id, days: skiDays(e.data, now), tz: e.data.tz, at: e.at };
+  const av = avalancheOf(p);
+  const id = `${skiKey(p)} ${avKey(p)} ${e.at} ${av?.at} ${Math.floor(now / 3600)}`;
+  if (skiCache?.id !== id) skiCache = { id, days: withAvalanche(skiDays(e.data, now), av?.data), tz: e.data.tz, at: e.at };
   return skiCache;
 }
 function renderSki(p, day) {
@@ -191,16 +212,24 @@ function renderSki(p, day) {
       data ? `Du siehst Daten von ${dateTime(e.at, data.tz, now)} Uhr (${age(e.at, now)}).` : 'Es sind keine älteren Daten gespeichert.'}<br>${retryBtn('ski')}</div>`;
   }
   const chosen = data?.days.find((d) => d.key === day);
+  const tz = data?.tz ?? tzOf(p);
+  const danger = (k) => avalancheHtml({ ski: p.ski, entry: avalancheOf(p), today: dayKey(now, tz), day: k, now, tz, retry: retryBtn('avalanche') });
   if (chosen) {
     const i = data.days.indexOf(chosen);
     const nav = (to, dir, label) => (to ? `<a class="round" href="#/ski/${to.key}" data-act="day" aria-label="${label}: ${dayDateLong(to.key)}">${dir}</a>` : '<span class="round" aria-hidden="true"></span>');
     html += `<div class="day-head">${nav(data.days[i - 1], '‹', 'Vorheriger Tag')}<h2>Ski <small>${i < 2 && dayName(chosen.key, dayKey(now, data.tz)).length > 3 ? `${dayName(chosen.key, dayKey(now, data.tz))}, ` : ''}${dayDateLong(chosen.key)}</small></h2>${nav(data.days[i + 1], '›', 'Nächster Tag')}</div>
-      ${skiDayHtml({ ski: p.ski, day: chosen, tz: data.tz, now })}${AVALANCHE}${skiNote(e.at, now)}`;
+      ${skiDayHtml({ ski: p.ski, day: chosen, tz: data.tz, now })}${danger(chosen.key)}${skiNote(e.at, now)}`;
   } else {
-    html += '<h2>Skiwetter</h2>';
+    html += `<h2>Skiwetter${p.ski?.name ? ` <small>${esc(p.ski.name)}</small>` : ''}</h2>`;
     if (data?.days.length) html += skiHomeHtml({ ski: p.ski, days: data.days });
     else if (p.ski && !e?.error) html += e?.data ? '<p class="notice bad">Die gespeicherten Daten sind abgelaufen.</p>' : '<p class="notice">Skiwetter wird geladen …</p>';
-    html += `${p.ski ? AVALANCHE : ''}${skiForm(p.ski, elevationOf(p), skiError)}${p.ski ? '' : AVALANCHE}${data ? skiNote(e.at, now) : ''}`;
+    if (p.ski) html += danger();
+    if (!p.ski || skiEdit) {
+      loadAreas();
+      const near = skiAreas.list && nearAreas(skiAreas.list, p);
+      html += skiAreasHtml(near, p.ski) + skiForm(p.ski, elevationOf(p), skiError, near?.length);
+    } else html += '<button type="button" class="link ski-change" data-act="ski-edit">Skigebiet oder Höhen ändern</button>';
+    if (data) html += skiNote(e.at, now);
   }
   setHtml($('view-ski'), html);
 }
@@ -210,13 +239,7 @@ document.addEventListener('submit', (ev) => {
   const p = active();
   const heights = checkHeights(ev.target.valley.value, ev.target.peak.value);
   if (typeof heights === 'string') { skiError = heights; ev.target.querySelector('.ski-error').textContent = heights; return; }
-  skiError = '';
-  p.ski = heights;
-  savePlaces();
-  document.activeElement?.blur();
-  render();
-  scrollTo(0, 0);
-  refresh();
+  setSki(p, { ...p.ski, ...heights });
 });
 
 function refresh(force = false) {
@@ -234,7 +257,10 @@ function refresh(force = false) {
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(windArea(p), force);
-  if (p.ski && ['home', 'ski'].includes(route().view)) ski.load(p, force);
+  if (p.ski && ['home', 'ski'].includes(route().view)) {
+    ski.load(p, force);
+    if (statesOf(p.ski.regions).length) avalanche.load(p, force);
+  }
 }
 
 const deviceTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -475,6 +501,7 @@ const SOURCES = `<footer class="sources">
   <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Gezeiten: auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>
+  <p>Lawinenstufen: Lawinenwarndienste der österreichischen Bundesländer, über <a href="https://avalanche.report/" target="_blank" rel="noopener">avalanche.report</a> (CC BY 4.0, gekürzt) · Skigebiete: <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap</a> aus OpenStreetMap (ODbL)</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
 </footer>`;
 
@@ -788,8 +815,10 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry') ({ alerts, dwd, ski, ...models }[el.dataset.what] ?? forecast).load(active(), true);
-  if (act === 'ski-off') { delete active().ski; savePlaces(); go('#/', true); }
+  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry') ({ alerts, dwd, ski, avalanche, ...models }[el.dataset.what] ?? forecast).load(active(), true);
+  if (act === 'ski-edit') { skiEdit = true; render(); }
+  if (act === 'ski-area') { const a = skiAreas?.list?.find((x) => x.n === el.dataset.name); if (a) setSki(active(), areaToSki(a)); }
+  if (act === 'ski-off') { skiEdit = false; delete active().ski; savePlaces(); go('#/', true); }
   if (act === 'day') { ev.preventDefault(); go(el.getAttribute('href') ?? el.dataset.href, true); scrollTo(0, 0); } // Tageswechsel ohne neuen Verlaufseintrag. Der gewählte Tag steht oben
   if (act === 'hour') {
     const t = Number(el.dataset.t);
@@ -866,7 +895,7 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p), p.ski && ski.restore(p),
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p), p.ski && ski.restore(p), statesOf(p.ski?.regions).length && avalanche.restore(p),
     // Bekannter Küstenort: kurz auf den Rechenteil warten, damit die Zeile nicht nachrutscht
     read(`tide:${placeKey(p)}`)?.station?.h && Promise.race([loadTides(p), new Promise((done) => { setTimeout(done, 300); })])]);
   onRoute();

@@ -7,7 +7,8 @@ const NEAR = 15; // km: so nah gilt der Pegel immer
 const FAR = 40; // km: weiter weg nur für tief gelegene Orte, sonst sähe man im Binnenland Gezeiten
 const LOW = 30; // m
 
-const distance = (a, b) => {
+/** Entfernung in km, genau genug für die Umgebung */
+export const distanceKm = (a, b) => {
   const lon = ((a.lon - b.lon + 540) % 360) - 180;
   return Math.hypot(a.lat - b.lat, lon * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
 };
@@ -25,7 +26,7 @@ export function tilesFor({ lat, lon }) {
 
 /** Nächster Pegel mit Gezeiten. Liegt einer ohne nennenswerte Gezeiten klar näher (Ostsee), gilt der. null = keiner in Reichweite */
 export function pickTide(rows, place) {
-  const near = (list) => list.map((r) => ({ ...r, km: Math.round(distance(place, r) * 10) / 10 })).sort((a, b) => a.km - b.km)[0];
+  const near = (list) => list.map((r) => ({ ...r, km: Math.round(distanceKm(place, r) * 10) / 10 })).sort((a, b) => a.km - b.km)[0];
   const tidal = near(rows.filter((r) => r.h));
   const flat = near(rows.filter((r) => r.flat));
   if (flat && flat.km <= FAR && (!tidal || flat.km < tidal.km - 5)) return flat;

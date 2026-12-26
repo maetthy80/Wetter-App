@@ -1,4 +1,5 @@
 // Skiwetter: Tal und Berg getrennt, Neuschnee, Nullgradgrenze und eine Einschätzung je Tag. Daten von Open-Meteo.
+import { distanceKm } from './tides.js';
 import { DEFAULT_TZ, addDays, dayKey, isValidTz, startOfDay, time } from './time.js';
 
 export const SKI_DAYS = 7;
@@ -7,7 +8,17 @@ const LEVELS = [900, 850, 800, 700, 600]; // Luftschichten in hPa, etwa 1.000 bi
 const CM_PER_MM = 0.7; // Umrechnung wie bei Open-Meteo, eher vorsichtig
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-export const skiKey = ({ lat, lon, ski }) => `${lat},${lon},${ski?.valley},${ski?.peak}`;
+/** Wetter für die Mitte des Skigebiets, wenn eins gewählt ist, sonst für den Ort */
+const spot = ({ lat, lon, ski }) => [ski?.lat ?? lat, ski?.lon ?? lon];
+export const skiKey = (p) => `${spot(p)},${p.ski?.valley},${p.ski?.peak}`;
+
+/** Skigebiete in der Nähe, nächste zuerst */
+export function nearAreas(areas, place, limit = 20) {
+  return areas.map((a) => { const mid = distanceKm(a, place); return { ...a, mid, km: Math.max(0, mid - a.r), slopes: a.km }; })
+    .filter((a) => a.km <= limit).sort((a, b) => Math.round(a.km) - Math.round(b.km) || a.mid - b.mid).slice(0, 6);
+}
+/** Gewähltes Gebiet, wie es am Ort gespeichert wird */
+export const areaToSki = (a) => ({ name: a.n, valley: a.v, peak: a.p, lat: a.lat, lon: a.lon, regions: a.a, ...(a.x && { abroad: true }) });
 
 /** Höhen prüfen. Ergebnis { valley, peak } oder ein Text, was nicht stimmt */
 export function checkHeights(valley, peak) {
@@ -19,7 +30,9 @@ export function checkHeights(valley, peak) {
 }
 
 /** Ein Abruf für beide Höhen: Open-Meteo rechnet die Temperatur auf die angegebene Höhe um, den Wind nicht. */
-export function skiUrl({ lat, lon, ski }) {
+export function skiUrl(p) {
+  const { ski } = p;
+  const [lat, lon] = spot(p);
   const layers = LEVELS.flatMap((l) => ['wind_speed', 'cloud_cover', 'geopotential_height'].map((v) => `${v}_${l}hPa`));
   return `https://api.open-meteo.com/v1/forecast?${new URLSearchParams({
     latitude: `${lat},${lat}`, longitude: `${lon},${lon}`, elevation: `${ski.valley},${ski.peak}`,
