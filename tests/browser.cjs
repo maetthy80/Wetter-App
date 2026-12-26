@@ -324,7 +324,7 @@ const tests = {
     assert.match(await day(1), /Morgen[^]*schlecht[^]*Sturm am Berg/); assert.match(await day(3), /schlecht[^]*Regen bis auf den Berg/);
     await p.sees('.avalanche', 'nur für ein ausgewähltes Skigebiet'); await p.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); await p.sees('#view-ski', 'Ob Lifte und Pisten offen sind, weiß die App nicht');
     await p.locator('.ski-days li a').nth(1).click(); await p.sees('#view-ski .day-head', 'Morgen, Samstag, 26. Dezember');
-    await p.sees('.ski-pair', '2.811 m'); await p.sees('.ski-pair', 'Böen 85 km/h'); await p.sees('#view-ski', 'Viele Lifte stehen dann vermutlich still'); assert.equal(await p.locator('.ski-hours tbody tr').count(), 13);
+    await p.sees('.ski-hours thead', 'Neuschnee cm'); await p.sees('.ski-pair', '2.811 m'); await p.sees('.ski-pair', 'Böen 85 km/h'); await p.sees('#view-ski', 'Viele Lifte stehen dann vermutlich still'); assert.equal(await p.locator('.ski-hours tbody tr').count(), 13);
     const noon = await p.locator('.ski-hours tbody tr').nth(6).innerText(); assert.match(noon.replace(/\s+/g, ' '), /12:00 .*−14° −4° 2 85/);
     await p.click('.back'); await p.sees('.ski-best', 'Bester Skitag'); await p.click('[data-nav=home]'); await p.sees('.now', 'Berg 2.811 m'); await p.sees('.now', 'Sonntag');
     // Ausfall: alte Werte mit Alter, sonst klare Meldung. Neuer Tag: alte Tage verschwinden

@@ -51,7 +51,7 @@ export function skiDayHtml({ ski, day, tz, now }) {
   const row = (h) => `<tr class="${h.t <= now && now < h.t + 3600 ? 'is-now' : h.t + 3600 <= now ? 'past' : ''}"><th scope="row">${time(h.t, tz)}</th><td class="ic">${icon(h.peak.code, h.isDay)}<span class="sr">${weatherText(h.peak.code)}</span></td>
     <td class="t">${int(h.peak.temp)}°</td><td>${int(h.valley.temp)}°</td><td class="grp m">${h.peak.rain >= 0.1 && h.peak.rain * 0.7 > h.peak.snow ? 'Regen' : cm(h.peak.snow)}</td><td class="grp${h.peak.gust >= 75 ? ' g2' : h.peak.gust >= 55 ? ' g1' : ''}">${int(h.peak.gust)}</td></tr>`;
   return `<section class="card ski-day" aria-label="Berg und Tal"><p>${dots(day.level)} <strong>Skitag: ${WORD[day.level]}</strong><br>${day.why.join(', ')}</p>${pair(ski, day)}</section>${lifts(day)}
-    <table class="hours ski-hours"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter am Berg</span></th><th scope="col">Berg</th><th scope="col">Tal</th><th scope="col" class="grp">Schnee cm</th><th scope="col" class="grp">Böen Berg</th></tr></thead><tbody>${hours.map(row).join('')}</tbody></table>
+    <table class="hours ski-hours"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter am Berg</span></th><th scope="col">Berg</th><th scope="col">Tal</th><th scope="col" class="grp">Neuschnee cm</th><th scope="col" class="grp">Böen Berg</th></tr></thead><tbody>${hours.map(row).join('')}</tbody></table>
     <p class="stand">Temperatur und Wind oben gelten für ${OPEN} bis ${CLOSE} Uhr, Neuschnee für den ganzen Tag. „Frischer Schnee“ zählt die 24 Stunden vor ${OPEN} Uhr. Böen in km/h.</p>`;
 }
 
