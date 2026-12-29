@@ -589,7 +589,7 @@ function renderHome(p) {
         <div class="desc"><strong>${weatherText(c.code)}</strong>${c.feels === null ? '' : `<br>gefühlt ${int(c.feels)}°`}</div>
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
-          ${c.humidity === null ? '' : `<div><dt>Feuchte</dt><dd>${int(c.humidity)} %</dd></div>`}
+          ${c.humidity === null ? '' : `<div><dt>Luftfeuchtigkeit</dt><dd>${int(c.humidity)} %</dd></div>`}
           </dl>${optional(() => sunRow(p, now))}${optional(() => { const t = tideOf(p, now); return t && tideMatters(t.station, elevationOf(p)) ? tideRow(t.station, t.events, t.tz, now) : ''; })}${optional(() => (p.ski || skiCountry(p) ? skiRow(p.ski, skiOf(p, now)?.days, tzOf(p), now) : ''))}
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)} · ${used === 'om' ? 'Open-Meteo' : SOURCES_LIST[used].text}</p></section>`;
     }
