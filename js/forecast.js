@@ -72,21 +72,25 @@ const min = (list) => (list.length ? Math.min(...list) : null);
 const isWet = (h) => h.code !== null && h.code >= 51 && (h.mm ?? 0.1) >= 0.1; // Menge unbekannt: Regencode zählt
 const wetSum = (hours) => hours.filter(isWet).reduce((s, h) => s + (h.mm ?? 0.1), 0);
 const ENOUGH = 0.3 - 1e-9; // mm, darunter bleibt es beim Himmel
-/** Kurzer Regen oder Schnee an einem sonst freundlichen Tag: Schauer, das Symbol zeigt dann auch die Sonne */
-const AS_SHOWER = { 51: 80, 53: 80, 55: 81, 61: 80, 63: 81, 71: 85, 73: 85, 77: 85 };
+/** Regen oder Schnee und dazu viel Sonne: Schauer, das Symbol zeigt dann beides. Gewitter, Eis und Schneeregen behalten ihr eigenes Zeichen */
+const AS_SHOWER = { 51: 80, 53: 80, 55: 81, 61: 80, 63: 81, 65: 81, 82: 81, 71: 85, 73: 85, 75: 85, 77: 85, 86: 85 };
 
-/** Ein Symbol für mehrere Stunden: bei Regen das kräftigste Wetter, sonst der häufigste Himmel (am Tag). */
+/** Ein Symbol für mehrere Stunden. Ist mindestens ein Drittel davon freundlich (klar bis teils bewölkt), zeigt es die Sonne mit an. */
 export function dayCode(hours) {
-  const light = hours.filter((h) => h.isDay && h.code !== null && h.code < 51);
-  const pool = light.length ? light : hours.filter((h) => h.code !== null && h.code < 51);
+  const known = hours.filter((h) => h.code !== null);
+  const light = known.filter((h) => h.isDay);
+  const base = light.length ? light : known; // für Sonne zählen nur die hellen Stunden
+  const third = (test) => base.filter((h) => test(h.code)).length * 3 >= base.length;
+  const mixed = base.length > 0 && third((c) => c <= 2);
+  if (wetSum(hours) >= ENOUGH) {
+    const worst = max(hours.filter(isWet).map((h) => h.code));
+    return mixed ? AS_SHOWER[worst] ?? worst : worst;
+  }
   const count = new Map();
-  for (const h of pool) count.set(h.code, (count.get(h.code) ?? 0) + 1);
-  const sky = [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
-  if (sky === null) return max(values(hours, 'code'));
-  if (wetSum(hours) < ENOUGH) return sky;
-  const wet = hours.filter(isWet);
-  const worst = max(wet.map((h) => h.code));
-  return sky <= 2 && wet.length * 3 <= hours.length ? AS_SHOWER[worst] ?? worst : worst;
+  for (const h of base) if (h.code < 51) count.set(h.code, (count.get(h.code) ?? 0) + 1);
+  const sky = [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? max(values(hours, 'code'));
+  // Trocken, aber Sonne und Wolken wechseln sich ab
+  return (sky === 3 && mixed) || (sky <= 1 && sky !== null && third((c) => c === 3)) ? 2 : sky;
 }
 
 /** Das Symbol in der Übersicht gilt für 7 bis 20 Uhr (Wunsch vom 29.12.2026): Regen in der Nacht soll keinen sonnigen Tag verdecken */

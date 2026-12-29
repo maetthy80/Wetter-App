@@ -747,6 +747,19 @@ const tests = {
     await x.done();
   },
 
+  async 'Höhe und Ortsname nachtragen überschreibt keinen inzwischen gespeicherten Ort'(b, url) {
+    const p = await open(b, url, { place: { id: 'gps', name: 'Alt', region: '', lat: 51.31, lon: 9.48, at: NOW / 1000 }, mocks: { alerts: () => 'offline' } }); await p.sees('.now', '°');
+    const late = []; // Antworten, die erst nach dem Speichern im zweiten Fenster kommen
+    for (const k of ['elevation**', 'alerts**']) await p.route(k[0] === 'e' ? `https://api.open-meteo.com/v1/${k}` : `https://api.brightsky.dev/${k}`, (r) => new Promise((go) => late.push(() => go(r.fulfill({ headers: ALLOW, json: k[0] === 'e' ? { elevation: [170] } : { alerts: [], location: { name: 'Stadt Kassel' } } })))));
+    await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (!/:(places|active)$/.test(k)) localStorage.removeItem(k); const l = JSON.parse(localStorage['wetter-app:places']); delete l[0].elev; localStorage['wetter-app:places'] = JSON.stringify(l); });
+    await p.reload(); const list = () => p.evaluate(() => JSON.parse(localStorage['wetter-app:places']));
+    for (let n = 1; n <= 2; n++) { // erst die Warnung mit dem Ortsnamen, danach die Höhe
+      for (let i = 0; i < 80 && late.length < n; i++) await p.waitForTimeout(50);
+      assert.equal(late.length, n); await p.evaluate((id) => { const l = JSON.parse(localStorage['wetter-app:places']); l.push({ id, name: id, region: '', lat: 52, lon: 10 }); localStorage['wetter-app:places'] = JSON.stringify(l); }, `neu${n}`); late[n - 1](); await p.waitForTimeout(400);
+    }
+    const l = await list(); assert.deepEqual(l.map((x) => x.id), ['gps', 'neu1', 'neu2']); assert.equal(l[0].name, 'Stadt Kassel'); assert.equal(l[0].elev, 170); await p.done();
+  },
+
   async 'App startet ohne Netz aus dem Speicher'(b, url) {
     const p = await open(b, url, { context: { serviceWorkers: 'allow' } });
     await p.waitForSelector('.days');
@@ -763,7 +776,7 @@ const tests = {
   const srv = await H.serve();
   const browser = await chromium.launch();
   let bad = 0;
-  const list = Object.entries(tests);
+  const list = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? '')); // Teil eines Namens angeben, um nur diese Tests zu starten
   const worker = async () => { for (let t; (t = list.shift());) { try { await t[1](browser, srv.url); console.log('ok  ', t[0]); } catch (e) { bad++; console.log('FEHLER', t[0], '\n', e.message); } } };
   await Promise.all([worker(), worker(), worker(), worker()]);
   await browser.close(); srv.close();

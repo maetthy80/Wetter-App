@@ -128,7 +128,12 @@ test('Tagessymbol', () => {
   assert.deepEqual(day(0, { 22: [95, 12] }), [0, true, 12]); assert.deepEqual(day(0, {}), [0, false, 0]); assert.deepEqual(day(0, { 2: [51, 0.1] }), [0, false, 0.1]);
   assert.deepEqual(day(0, { 14: [61, 0.5] }), [80, false, 0.5], 'eine Stunde Regen am sonnigen Tag: Schauer mit Sonne'); assert.equal(day(1, { 14: [73, 1] })[0], 85);
   assert.equal(day(0, { 15: [95, 8] })[0], 95, 'Gewitter am Tag bleibt sichtbar'); assert.equal(day(0, { 8: [66, 0.5] })[0], 66, 'gefrierender Regen auch');
-  assert.equal(day(3, { 14: [61, 0.5] })[0], 61, 'trüber Tag: Regen'); assert.equal(day(0, Object.fromEntries([9, 10, 11, 12, 13].map((i) => [i, [61, 1]])))[0], 61, 'lange Regen: Regen');
+  assert.equal(day(3, { 14: [61, 0.5] })[0], 61, 'trüber Tag: Regen'); assert.equal(day(0, Object.fromEntries([9, 10, 11, 12, 13].map((i) => [i, [61, 1]])))[0], 80, 'fünf Stunden Regen, acht Stunden Sonne: beides');
+  assert.equal(day(0, Object.fromEntries([8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((i) => [i, [61, 1]])))[0], 61, 'fast nur Regen: Regen');
+  const codes = (list, wet = {}) => day(3, { ...Object.fromEntries(list.map((c, i) => [7 + i, [c, 0]])), ...wet })[0];
+  assert.equal(codes([2, 0, 0, 0, 2, 2, 3, 1, 3, 3, 1], { 18: [51, 0.2], 19: [51, 0.4] }), 80, 'Ulladulla, 30. Dezember 2026: 8 freundliche Stunden, 2 mit Regen');
+  assert.equal(codes([3, 3, 3, 3, 0, 1, 2, 2, 1, 3, 3, 3, 3]), 2, 'Sonne und Wolken im Wechsel'); assert.equal(codes([0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3]), 2); assert.equal(codes([3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 3]), 3); assert.equal(codes(Array(13).fill(0)), 0);
+  assert.equal(dayCode([]), null); assert.equal(dayCode([h(null, null)]), null);
   assert.deepEqual(day(3, { 6: [63, 2], 20: [63, 2] }).slice(0, 2), [3, true]); assert.equal(day(3, { 7: [63, 2] })[0], 63); assert.equal(day(3, { 19: [63, 2] })[0], 63);
 });
 

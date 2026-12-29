@@ -51,6 +51,15 @@ function savePlaces() {
   }
 }
 
+/** Eine Angabe am Ort nachtragen, die erst später eintrifft. Nur dieser Eintrag ändert sich, damit kein inzwischen gespeicherter Ort verloren geht */
+function amendPlace(p, change) {
+  Object.assign(p, change);
+  if (storageBroken) return;
+  const same = (x) => x?.id === p.id && x.lat === p.lat && x.lon === p.lon;
+  const list = read('places', []);
+  if (list.some(same)) write('places', list.map((x) => (same(x) ? { ...x, ...change } : x)));
+}
+
 function selectPlace(place) {
   const i = places.findIndex((p) => p.id === place.id);
   if (i >= 0) places[i] = place.id === 'gps' ? place : { ...(places[i].ski && { ski: places[i].ski }), ...place }; else if (place.id === 'gps') places.unshift(place); else places.push(place);
@@ -65,7 +74,7 @@ const onChange = (place) => {
   if (!p || placeKey(place) !== placeKey(p)) return;
   // Für GPS-Orte kennt nur der Warndienst den Namen der Gemeinde
   const cell = p.id === 'gps' && alerts.get(p)?.data?.cell;
-  if (cell && p.name !== cell) { p.name = cell; savePlaces(); }
+  if (cell && p.name !== cell) amendPlace(p, { name: cell });
   render();
 };
 const forecast = new Service({ name: 'forecast', url: (p) => forecastUrl(p), parse: parseForecast, maxAge: 20 * 60, onChange });
@@ -93,7 +102,7 @@ async function findElevation(p) {
   elevationTried.add(placeKey(p));
   try {
     const v = (await getJson(`https://api.open-meteo.com/v1/elevation?latitude=${p.lat}&longitude=${p.lon}`))?.elevation?.[0];
-    if (Number.isFinite(v)) { p.elev = v; write('places', places); }
+    if (Number.isFinite(v)) amendPlace(p, { elev: v });
   } catch { /* dann ohne Höhe */ }
   return elevationOf(p);
 }
