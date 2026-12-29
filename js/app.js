@@ -603,7 +603,7 @@ function renderHome(p) {
         <li><a href="#/tag/${d.key}">
           <span class="d-name"><strong>${dayName(d.key, today)}</strong><small>${dayDate(d.key)}</small></span>
           ${icon(d.code, true)}
-          <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small></span>
+          <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small>${d.wetNight ? '<small>nachts</small>' : ''}</span>
           <span class="d-min">${int(d.min)}°</span>
           <span><span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>${levels[i] ? dots(levels[i].level) : ''}</span>
           <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`;
@@ -612,6 +612,7 @@ function renderHome(p) {
       const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
+        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr.</p>
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
         ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';

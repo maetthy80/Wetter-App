@@ -78,6 +78,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Deutschland steht am Ort (`placeArea`), beim eigenen Standort weiß es der Warndienst (`inGermany`). Der DWD reicht nur etwa 10 statt 14 Tage.
 - MET Norway (`js/met.js`, Wunsch vom 29.12.2026): `https://api.met.no/weatherapi/locationforecast/2.0/complete` mit Höhe (`altitude`), CORS frei, ohne Schlüssel, CC BY 4.0. Wind kommt in m/s, Böen
   und Regenrisiko fehlen („–“). Nach etwa 2,5 Tagen nur 6-Stunden-Schritte (`coarse`), solche Tage zeigt die App nur in Tagesabschnitten (`hourlyDays`). Antwort beginnt mit der nächsten vollen Stunde.
+- Tagessymbol (`dayCode`, `daySymbol` in `js/forecast.js`, Wunsch vom 29.12.2026): gilt für 7 bis 20 Uhr, damit Regen in der Nacht keinen sonnigen Tag verdeckt. Regnet es nur nachts, steht „nachts“
+  unter der Menge. Regen in höchstens einem Drittel der Stunden eines sonst freundlichen Tages wird als Schauer mit Sonne gezeigt; Gewitter und gefrierender Regen am Tag bleiben immer sichtbar.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.

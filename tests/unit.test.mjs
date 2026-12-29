@@ -121,6 +121,15 @@ test('Tagessymbol', () => {
   const h = (code, mm, isDay = true) => ({ code, mm, isDay });
   assert.equal(dayCode([h(3, 0), h(3, 0), h(0, 0), h(61, 0.2), h(63, 1)]), 63);
   assert.equal(dayCode([h(0, 0, false), h(0, 0, false), h(0, 0, false), h(3, 0), h(3, 0)]), 3);
+  // Übersicht: 24 Stunden in Sydney, Wetter je Stunde wie angegeben. Sommer, hell von 6 bis 20 Uhr
+  const t0 = sec('2026-12-31T13:00:00Z');
+  const day = (sky, wet, tz = 'Australia/Sydney', start = t0) => { const d = buildDays({ tz, hours: Array.from({ length: 24 }, (_, i) => { const [code, mm] = wet[i] ?? [sky, 0]; return { t: start + i * 3600, isDay: i >= 6 && i <= 20, code, mm, temp: 20, prob: 50, gust: 10 }; }) }, start)[0]; return [d.code, d.wetNight, Number(d.mm.toFixed(1))]; };
+  assert.deepEqual(day(0, { 0: [53, 0.6] }), [0, true, 0.6], 'Narrawallee, 1. Januar 2027: Regen nur um 0 Uhr, sonst klar');
+  assert.deepEqual(day(0, { 22: [95, 12] }), [0, true, 12]); assert.deepEqual(day(0, {}), [0, false, 0]); assert.deepEqual(day(0, { 2: [51, 0.1] }), [0, false, 0.1]);
+  assert.deepEqual(day(0, { 14: [61, 0.5] }), [80, false, 0.5], 'eine Stunde Regen am sonnigen Tag: Schauer mit Sonne'); assert.equal(day(1, { 14: [73, 1] })[0], 85);
+  assert.equal(day(0, { 15: [95, 8] })[0], 95, 'Gewitter am Tag bleibt sichtbar'); assert.equal(day(0, { 8: [66, 0.5] })[0], 66, 'gefrierender Regen auch');
+  assert.equal(day(3, { 14: [61, 0.5] })[0], 61, 'trüber Tag: Regen'); assert.equal(day(0, Object.fromEntries([9, 10, 11, 12, 13].map((i) => [i, [61, 1]])))[0], 61, 'lange Regen: Regen');
+  assert.deepEqual(day(3, { 6: [63, 2], 20: [63, 2] }).slice(0, 2), [3, true]); assert.equal(day(3, { 7: [63, 2] })[0], 63); assert.equal(day(3, { 19: [63, 2] })[0], 63);
 });
 
 const apiAlert = (over = {}) => ({ alert_id: 'x', status: 'actual', response_type: 'prepare', category: 'met', urgency: 'immediate', severity: 'severe',

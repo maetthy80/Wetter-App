@@ -69,16 +69,33 @@ const values = (hours, key) => hours.map((h) => h[key]).filter((v) => v !== null
 const max = (list) => (list.length ? Math.max(...list) : null);
 const min = (list) => (list.length ? Math.min(...list) : null);
 
-/** Symbol des Tages: bei Regen das kräftigste Wetter, sonst der häufigste Himmel am Tag. */
+const isWet = (h) => h.code !== null && h.code >= 51 && (h.mm ?? 0.1) >= 0.1; // Menge unbekannt: Regencode zählt
+const wetSum = (hours) => hours.filter(isWet).reduce((s, h) => s + (h.mm ?? 0.1), 0);
+const ENOUGH = 0.3 - 1e-9; // mm, darunter bleibt es beim Himmel
+/** Kurzer Regen oder Schnee an einem sonst freundlichen Tag: Schauer, das Symbol zeigt dann auch die Sonne */
+const AS_SHOWER = { 51: 80, 53: 80, 55: 81, 61: 80, 63: 81, 71: 85, 73: 85, 77: 85 };
+
+/** Ein Symbol für mehrere Stunden: bei Regen das kräftigste Wetter, sonst der häufigste Himmel (am Tag). */
 export function dayCode(hours) {
-  const wet = hours.filter((h) => h.code !== null && h.code >= 51 && (h.mm ?? 0.1) >= 0.1); // Menge unbekannt: Regencode zählt
-  if (wet.reduce((s, h) => s + (h.mm ?? 0.1), 0) >= 0.3 - 1e-9) return max(wet.map((h) => h.code));
   const light = hours.filter((h) => h.isDay && h.code !== null && h.code < 51);
   const pool = light.length ? light : hours.filter((h) => h.code !== null && h.code < 51);
-  if (!pool.length) return max(values(hours, 'code'));
   const count = new Map();
   for (const h of pool) count.set(h.code, (count.get(h.code) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+  const sky = [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
+  if (sky === null) return max(values(hours, 'code'));
+  if (wetSum(hours) < ENOUGH) return sky;
+  const wet = hours.filter(isWet);
+  const worst = max(wet.map((h) => h.code));
+  return sky <= 2 && wet.length * 3 <= hours.length ? AS_SHOWER[worst] ?? worst : worst;
+}
+
+/** Das Symbol in der Übersicht gilt für 7 bis 20 Uhr (Wunsch vom 29.12.2026): Regen in der Nacht soll keinen sonnigen Tag verdecken */
+const AWAKE = [7, 20];
+function daySymbol(hours, tz) {
+  const inDay = (h) => { const n = Number(time(h.t, tz).slice(0, 2)); return n >= AWAKE[0] && n < AWAKE[1]; };
+  const awake = hours.filter(inDay);
+  const code = dayCode(awake.length ? awake : hours);
+  return { code, wetNight: awake.length > 0 && code !== null && code < 51 && wetSum(hours.filter((h) => !inDay(h))) >= ENOUGH };
 }
 
 /** Die nächsten Tage ab "heute" am Ort. Vergangene und unvollständige Tage entfallen. */
@@ -94,7 +111,7 @@ export function buildDays(fc, now) {
     .filter(([key, hours]) => key >= today && key < addDays(today, DAYS_SHOWN) && (key === today || (hours.length >= 23 && values(hours, 'temp').length >= 23))) // manche Modelle reichen keine 14 Tage
     .map(([key, hours]) => ({
       key, hours,
-      code: dayCode(hours),
+      ...daySymbol(hours, fc.tz),
       min: min(values(hours, 'temp')), max: max(values(hours, 'temp')),
       mm: values(hours, 'mm').length ? values(hours, 'mm').reduce((a, b) => a + b, 0) : null,
       prob: max(values(hours, 'prob')), gust: max(values(hours, 'gust')),
