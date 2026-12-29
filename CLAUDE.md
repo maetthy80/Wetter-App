@@ -41,6 +41,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   nicht, oder falls die Umgebung die Domains sperrt: mit Optionen melden, bevor weitergebaut wird.
 - Bei Ausfall eines Dienstes eine klare Meldung und das Alter der letzten Daten zeigen.
 - Fehlgeschlagene Warnungsabfragen NIE als "keine Warnungen" anzeigen.
+- Wenige echte Abrufe beim Entwickeln (Wunsch vom 29.12.2026): mit nachgestellten oder einmal gespeicherten Antworten testen, am Ende höchstens ein kurzer Kontrollaufruf. Nie
+  ganze Testläufe gegen die echten Dienste.
 - Testen: Zeitzone, Tageswechsel und Lage des Radars auf der Karte.
 - Am Ende Schritt für Schritt erklären, wie man GitHub Pages einschaltet und die App auf den
   Home-Bildschirm legt.
@@ -54,6 +56,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Bright Sky antwortet außerhalb des DWD-Gebiets mit 404 (Text "not covered" bzw. "outside").
 - Open-Meteo: Regen, Wahrscheinlichkeit und Böen gelten für die vergangene Stunde. `js/forecast.js`
   verschiebt sie, damit die Zeile 14:00 für 14 bis 15 Uhr gilt. Zeiten kommen als `unixtime`.
+- `Service` ruft `url(place, now)` auf. Funktionen mit anderem zweiten Parameter nie direkt übergeben: `forecastUrl` bekam so vom 25. bis 29.12.2026 die Uhrzeit als Modellnamen, und
+  „Automatisch“ fiel überall auf den DWD zurück. Nachgestellte Dienste müssen falsche Anfragen deshalb ablehnen wie die echten (`badModel`).
 - Radar im Ausland (Wunsch vom 25.12.2026): `js/radar-abroad.js` nutzt RainViewer (nur private Nutzung, ohne Schlüssel, höchstens
   100 Abfragen je Minute, letzte 2 Stunden, keine Vorhersage). Maßgeblich ist die Reichweite der DWD-Radare (160 km), nicht das
   Raster: Dahinter meldet Bright Sky 0, was fälschlich „trocken“ hieße (etwa Wien). Flächen ohne Radar grau zeigen.
@@ -89,7 +93,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Skiwetter (`js/ski.js`, `js/ski-view.js`): ein Abruf mit zwei Höhen (`elevation=Tal,Berg`), stündlich. Open-Meteo rechnet nur die Temperatur auf die Höhe um, daher
   Bergwind und Wolken aus den Luftschichten (900 bis 600 hPa). Schnee aus Niederschlag und Temperatur gerechnet (0,7 cm je mm). Höhen stehen am Ort (`place.ski`),
   die Startseite bietet es in Österreich ab 450 m an. Die Einschätzung „gut/mittel/schlecht“ ist eine Faustregel der App (`rate`). Lift- und Pistenstatus gibt es nicht frei.
-  Mit Open-Meteo noch nicht an echten Daten geprüft (Tageslimit), der Ersatz schon.
+  Mit echten Daten geprüft am 29.12.2026 (Sölden, St. Anton). „Berg in Wolken“ ab 90 % Luftfeuchte in Gipfelhöhe, die Wolkenangabe je Luftschicht ist zu niedrig.
 - Ersatz für die Ski-Seite (`js/ski-backup.js`, Wunsch vom 26.12.2026): nur wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis. Temperatur und
   Niederschlag von MET Norway (`altitude`, stündlich etwa 2,5 Tage, dann 6-Stunden-Schritte), Wind, Böen und Sonne von der passenden DWD-Bergstation. Ohne Station „Wind unbekannt“ und nie „gut“.
   GeoSphere Austria (`nwp-v2-1h-1km`, CORS frei, 61 Stunden, 240 Abrufe je Stunde) hat auch Böen, am 26.12.2026 an vier Bergstationen im Mittel aber schwächere als der DWD, deshalb nicht genutzt.

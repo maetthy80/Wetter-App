@@ -67,7 +67,7 @@ const onChange = (place) => {
   if (cell && p.name !== cell) { p.name = cell; savePlaces(); }
   render();
 };
-const forecast = new Service({ name: 'forecast', url: forecastUrl, parse: parseForecast, maxAge: 20 * 60, onChange });
+const forecast = new Service({ name: 'forecast', url: (p) => forecastUrl(p), parse: parseForecast, maxAge: 20 * 60, onChange });
 const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
 const accuracy = new Service({ name: 'accuracy', url: accuracyUrl, parse: parseAccuracy, maxAge: 3 * 3600, onChange }); // Vergleich der Modelle
 const ski = new Service({ name: 'ski', url: skiUrl, parse: parseSki, maxAge: 60 * 60, onChange, keyOf: skiKey });

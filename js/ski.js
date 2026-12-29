@@ -5,6 +5,7 @@ import { DEFAULT_TZ, addDays, dayKey, isValidTz, startOfDay, time } from './time
 export const SKI_DAYS = 7;
 export const [OPEN, CLOSE] = [9, 16]; // Uhrzeit, in der Lifte üblicherweise fahren
 const LEVELS = [900, 850, 800, 700, 600]; // Luftschichten in hPa, etwa 1.000 bis 4.200 m
+const IN_CLOUD = 90; // % Luftfeuchte in Gipfelhöhe. Die Wolkenangabe je Luftschicht blieb selbst bei starkem Schneefall unter 70 % (echte Daten vom 29.12.2026)
 const CM_PER_MM = 0.7; // Umrechnung wie bei Open-Meteo, eher vorsichtig
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -33,7 +34,7 @@ export function checkHeights(valley, peak) {
 export function skiUrl(p) {
   const { ski } = p;
   const [lat, lon] = spot(p);
-  const layers = LEVELS.flatMap((l) => ['wind_speed', 'cloud_cover', 'geopotential_height'].map((v) => `${v}_${l}hPa`));
+  const layers = LEVELS.flatMap((l) => ['wind_speed', 'relative_humidity', 'geopotential_height'].map((v) => `${v}_${l}hPa`));
   return `https://api.open-meteo.com/v1/forecast?${new URLSearchParams({
     latitude: `${lat},${lat}`, longitude: `${lon},${lon}`, elevation: `${ski.valley},${ski.peak}`,
     hourly: ['temperature_2m', 'apparent_temperature', 'precipitation', 'weather_code', 'is_day', 'sunshine_duration', 'wind_speed_10m', 'wind_gusts_10m', 'freezing_level_height', ...layers].join(),
@@ -89,7 +90,7 @@ export function parseSki(json, { ski }) {
     const free = layer('wind_speed');
     if (free !== null) { peak.wind = Math.max(free, peak.wind ?? 0); peak.gust = Math.max(free, peak.gust ?? 0); }
     const sun = num(h.sunshine_duration?.[i + 1]);
-    hours.push({ t: time0[i], valley, peak, isDay: num(h.is_day?.[i]) !== 0, sun: sun === null ? null : sun / 60, zero: num(h.freezing_level_height?.[i]), cloud: layer('cloud_cover') });
+    hours.push({ t: time0[i], valley, peak, isDay: num(h.is_day?.[i]) !== 0, sun: sun === null ? null : sun / 60, zero: num(h.freezing_level_height?.[i]), damp: layer('relative_humidity') });
   }
   if (hours.every((x) => x.peak.temp === null || x.valley.temp === null)) throw new Error('Der Dienst liefert für diesen Ort keine Werte');
   return { tz, hours };
@@ -126,7 +127,7 @@ export function skiDays({ hours, tz }, now) {
     if (all.length < 20 || open.length < CLOSE - OPEN || open.some((h) => h.peak.temp === null)) continue;
     const start = open[0].t;
     const before = hours.filter((h) => h.t >= start - 86400 && h.t < start); // die 24 Stunden vor Liftbeginn
-    const clouds = pick(open, (h) => h.cloud);
+    const clouds = pick(open, (h) => h.damp);
     const d = {
       key, hours: all, over: now >= start + (CLOSE - OPEN) * 3600,
       snowPeak: sum(pick(all, (h) => h.peak.snow)), snowValley: sum(pick(all, (h) => h.valley.snow)),
@@ -134,7 +135,7 @@ export function skiDays({ hours, tz }, now) {
       falling: sum(pick(open, (h) => h.peak.snow)), rainPeak: sum(pick(open, (h) => h.peak.rain)), rainValley: sum(pick(open, (h) => h.valley.rain)),
       sun: pick(open, (h) => h.sun).length ? sum(pick(open, (h) => h.sun)) / 60 : null,
       gust: max(pick(open, (h) => h.peak.gust)), wind: max(pick(open, (h) => h.peak.wind)), feels: min(pick(open, (h) => h.peak.feels)),
-      cloudy: clouds.length ? clouds.filter((c) => c >= 70).length / clouds.length : null,
+      cloudy: clouds.length ? clouds.filter((c) => c >= IN_CLOUD).length / clouds.length : null,
       zeroLo: min(pick(open, (h) => h.zero)), zeroHi: max(pick(open, (h) => h.zero)),
       peak: [min(pick(open, (h) => h.peak.temp)), max(pick(open, (h) => h.peak.temp))], valley: [min(pick(open, (h) => h.valley.temp)), max(pick(open, (h) => h.valley.temp))],
     };

@@ -31,7 +31,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => ({ json: H.forecast(page.t, place?.tz, u) }), accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
@@ -389,6 +389,14 @@ const tests = {
     // Keine Bergstation: Wind unbekannt, nie "gut". Auch der Ersatz fällt aus: klare Meldung
     const q = await open(b, url, { place: ORT, hash: '#/ski', mocks: { ski: () => ({ status: 429 }), met, stations: () => ({ status: 500 }) } }); await q.sees('#view-ski', 'der Wind am Berg ist unbekannt'); await q.sees('.ski-days', 'Wind unbekannt'); assert.doesNotMatch(await q.locator('.ski-days').innerText(), /gut/); await q.done();
     const r = await open(b, url, { place: ORT, hash: '#/ski', mocks: { ski: () => ({ status: 500 }) } }); await r.sees('#view-ski .bad', 'konnte nicht geladen werden'); assert.equal(await r.locator('.ski-days').count(), 0); await r.done();
+  },
+
+  async 'Automatisch fragt die beste Mischung ohne Modellnamen ab, auch in Australien'(b, url) {
+    const asked = [];
+    const p = await open(b, url, { place: { id: 'a', name: 'Brisbane', region: 'Queensland, Australien', lat: -27.47, lon: 153.03, tz: 'Australia/Brisbane' }, mocks: { alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }) } });
+    p.on('request', (r) => { if (r.url().includes('/v1/forecast')) asked.push(new URL(r.url()).searchParams); });
+    await p.reload(); await p.sees('.now', 'Open-Meteo'); await p.waitForSelector('.days'); assert.doesNotMatch(await p.locator('#view-home').innerText(), /nicht verfügbar|konnte nicht geladen/);
+    await p.later(3600000); await p.reload(); await p.sees('.now', 'geladen gerade eben'); const main = asked.filter((q) => q.has('current')); assert.ok(main.length > 0 && main.every((q) => !q.has('models')), 'kein Modellname bei der besten Mischung'); await p.done();
   },
 
   async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {

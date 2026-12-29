@@ -63,6 +63,13 @@ exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
   };
 };
 
+/** Wie der echte Dienst: unbekannte Modellnamen werden mit 400 abgelehnt */
+exports.badModel = (url) => {
+  const known = ['ecmwf_ifs', 'ukmo_seamless', 'icon_seamless', 'gfs_seamless'];
+  const m = new URL(url).searchParams.get('models');
+  return m !== null && !known.includes(m) ? { status: 400, json: { error: true, reason: `Invalid value: Cannot initialize MultiDomains from invalid String value ${m}` } } : null;
+};
+
 /** Modellvergleich: erste Tage einig, danach laufen die Modelle auseinander. UKMO und ICON enden früher. */
 exports.accuracy = (nowMs, tz, url) => {
   const { hourly: { time, temperature_2m: temp, precipitation: rain } } = exports.forecast(nowMs, tz);
@@ -116,7 +123,7 @@ exports.ski = (nowMs, url) => {
     const h = { time, temperature_2m: temp, apparent_temperature: temp.map((t) => t - 6), precipitation: back(mm), weather_code: back((i) => (mm(i) ? 73 : at(i)[3] > 40 ? 0 : 3)),
       is_day: time.map((_, i) => (i % 24 >= 8 && i % 24 < 17 ? 1 : 0)), sunshine_duration: back((i) => (open(i) ? at(i)[3] * 60 : 0)), wind_speed_10m: time.map(() => 10), wind_gusts_10m: back(() => 18), freezing_level_height: time.map((_, i) => 1000 + at(i)[0] / 0.0065) };
     for (const [l, height] of [[900, 1000], [850, 1450], [800, 1950], [700, 3000], [600, 4200]]) {
-      h[`geopotential_height_${l}hPa`] = time.map(() => height); h[`cloud_cover_${l}hPa`] = time.map((_, i) => at(i)[5]); h[`wind_speed_${l}hPa`] = time.map((_, i) => at(i)[4]);
+      h[`geopotential_height_${l}hPa`] = time.map(() => height); h[`relative_humidity_${l}hPa`] = time.map((_, i) => at(i)[5]); h[`wind_speed_${l}hPa`] = time.map((_, i) => at(i)[4]);
     }
     return { timezone: 'Europe/Vienna', elevation: z, hourly: h };
   });

@@ -65,7 +65,7 @@ export function parseBackup(json, p) {
   const hours = json.peak.map((x, i) => {
     const [, wind = null, gust = null, sun = null] = air.get(x.t) ?? [];
     const valley = { ...point(json.valley[i]), feels: null, wind: null, gust: null };
-    return { t: x.t, valley, peak: { ...point(x), wind, gust, feels: wind === null ? null : windChill(x.temp, wind) }, isDay: sunPosition(x.t + 1800, { lat, lon }).alt > -0.833, sun, zero: null, cloud: null };
+    return { t: x.t, valley, peak: { ...point(x), wind, gust, feels: wind === null ? null : windChill(x.temp, wind) }, isDay: sunPosition(x.t + 1800, { lat, lon }).alt > -0.833, sun, zero: null, damp: null };
   });
   return { tz: json.tz, hours, station: json.air?.station ?? null, coarseFrom: json.peak.find((x) => x.coarse)?.t ?? null };
 }
