@@ -1,7 +1,7 @@
 import { alertState, alertsUrl, parseAlerts } from './alerts.js';
 import { COMPARED, LEVEL_TEXT, accuracyUrl, dayAccuracy, parseAccuracy, rangeAt } from './accuracy.js';
 import { chartHtml, hourAtX } from './day-chart.js';
-import { DAYS_SHOWN, HOURLY_DAYS, MODELS, buildDays, currentWeather, dayParts, forecastUrl, hourAt, parseForecast } from './forecast.js';
+import { DAYS_SHOWN, MODELS, buildDays, currentWeather, dayParts, forecastUrl, hourAt, hourlyDays, parseForecast } from './forecast.js';
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
 import { groupPlaces, placeArea } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
@@ -14,10 +14,11 @@ import { TIDE_DATA, pickTide, tideMatters, tideModel, tilesFor } from './tides.j
 import { tideHtml, tideRow, tideText } from './tide-view.js';
 import { avKey, fetchAvalanche, parseAvalanche, statesOf, withAvalanche } from './avalanche.js';
 import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
+import { metForecastUrl, parseMet } from './met.js';
 import { fetchBackup, parseBackup } from './ski-backup.js';
 import { avalancheHtml, skiAreasHtml, skiBackupHtml, skiDayHtml, skiForm, skiHomeHtml, skiNote, skiRow } from './ski-view.js';
 import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
-import { parseWind, windArea, windUrl } from './wind-data.js';
+import { GERMANY, parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@ function savePlaces() {
   // Daten gelöschter Orte entfernen
   const keep = new Set(places.flatMap((p) => [placeKey(p), skiKey(p), avKey(p)]));
   for (const k of storedKeys()) {
-    const m = /^(forecast|dwd|model-\w+|station|alerts|accuracy|tide|ski|skialt|avalanche):(.+)$/.exec(k);
+    const m = /^(forecast|dwd|met|model-\w+|station|alerts|accuracy|tide|ski|skialt|avalanche):(.+)$/.exec(k);
     if (m && !keep.has(m[2])) drop(k);
   }
 }
@@ -74,6 +75,7 @@ const ski = new Service({ name: 'ski', url: skiUrl, parse: parseSki, maxAge: 60 
 const skiAlt = new Service({ name: 'skialt', fetch: (p, now) => fetchBackup(p, now, tzOf(p), getJson), parse: parseBackup, maxAge: 60 * 60, onChange, keyOf: skiKey }); // Ersatz, nur bei Ausfall geladen
 const avalanche = new Service({ name: 'avalanche', fetch: (p, now) => fetchAvalanche(p, now, getJson), parse: parseAvalanche, maxAge: 60 * 60, onChange, keyOf: avKey });
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
+const met = new Service({ name: 'met', url: async (p) => metForecastUrl(p, await findElevation(p)), parse: (json, p) => parseMet(json, p, tzOf(p)), maxAge: 60 * 60, onChange });
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
   name: 'radar', url: (p, now) => (hasDwdRadar(p) ? radarUrl(p, now) : RAINVIEWER_INDEX), parse: (json, p) => (hasDwdRadar(p) ? parseRadar(json) : parseRainviewer(json, p)),
@@ -84,8 +86,19 @@ const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge:
 const stations = new Map();
 const elevationOf = (p) => p.elev ?? [forecast, ...Object.values(models)].map((s) => s.get(p)?.data?.elevation).find((x) => x != null) ?? null;
 const stationOf = (p) => stations.get(placeKey(p)) ?? read(`station:${placeKey(p)}`);
+/** Höhe des Ortes. Fehlt sie (GPS, alte Einträge), einmal nachfragen und am Ort merken: ohne sie bekäme ein Tal die Bergstation */
+const elevationTried = new Set();
+async function findElevation(p) {
+  if (elevationOf(p) !== null || elevationTried.has(placeKey(p))) return elevationOf(p);
+  elevationTried.add(placeKey(p));
+  try {
+    const v = (await getJson(`https://api.open-meteo.com/v1/elevation?latitude=${p.lat}&longitude=${p.lon}`))?.elevation?.[0];
+    if (Number.isFinite(v)) { p.elev = v; write('places', places); }
+  } catch { /* dann ohne Höhe */ }
+  return elevationOf(p);
+}
 async function findStation(p) {
-  const elevation = elevationOf(p);
+  const elevation = await findElevation(p);
   const known = stationOf(p);
   if (known && (known.elevation !== null || elevation === null)) return known;
   try {
@@ -252,12 +265,7 @@ function refresh(force = false) {
   const p = active();
   if (!p) return;
   if (source !== 'auto') SOURCES_LIST[source].service.load(p, force).then(() => showStation(p));
-  else {
-    forecast.load(p, force).then(async () => {
-      if (needsBackup(p)) await dwd.load(p, force);
-      if (!forecast.get(p)?.loading) showStation(p); // erst danach ist die Höhe des Ortes bekannt
-    });
-  }
+  else loadAuto(p, force);
   alerts.load(p, force);
   loadTides(p).then((changed) => { if (changed) onChange(p); });
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
@@ -276,29 +284,56 @@ const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? Object.values(models).m
 /** Auswahlmenü: Name im Menü, Beschreibung darunter, Dienst */
 const SOURCES_LIST = {
   auto: { group: '', name: 'Automatisch (empfohlen)' },
-  om: { group: 'Open-Meteo', name: 'Beste Mischung', text: 'Open-Meteo, beste Mischung', note: 'Dieselben Werte wie „Automatisch“, aber ohne Ersatz bei einem Ausfall.', service: forecast },
+  om: { group: 'Open-Meteo', name: 'Beste Mischung', text: 'Open-Meteo, beste Mischung', note: 'Open-Meteo wählt für jeden Ort selbst die passenden Modelle. Ohne Ersatz bei einem Ausfall.', service: forecast },
   ecmwf: { group: 'Open-Meteo', name: 'ECMWF (Europa)', text: 'Modell ECMWF', note: 'Weltweites Modell aus Europa, Raster 9 km.', service: models.ecmwf },
   ukmo: { group: 'Open-Meteo', name: 'UKMO (Großbritannien)', text: 'Modell UKMO', note: 'Britisches Modell, weltweit Raster 10 km.', service: models.ukmo },
   icon: { group: 'Open-Meteo', name: 'ICON (Deutschland)', text: 'Modell ICON', note: 'Modell des DWD, in Mitteleuropa feiner, weltweit Raster 11 km.', service: models.icon },
   gfs: { group: 'Open-Meteo', name: 'GFS (USA)', text: 'Modell GFS', note: 'Amerikanisches Modell, weltweit Raster 13 km.', service: models.gfs },
+  met: { group: 'Norwegischer Wetterdienst', name: 'MET Norway (Yr)', text: 'MET Norway (Yr)', note: 'Weltweit, rund 10 Tage. Ohne Böen und meist ohne Regenrisiko, nach zwei bis drei Tagen nur noch Tagesabschnitte.', service: met },
   dwd: { group: 'Deutscher Wetterdienst', name: 'DWD-Station', text: 'DWD-Station', service: dwd },
 };
 let source = 'auto';
 function loadSource() { const s = read('source'); source = Object.hasOwn(SOURCES_LIST, s ?? '') ? s : 'auto'; }
 loadSource();
 
-/** Open-Meteo ist ausgefallen und hat nichts Brauchbares mehr */
-function needsBackup(p) {
-  const e = forecast.get(p);
-  return Boolean(e?.error) && (!e.data || nowSec() - e.at > 3 * 3600);
+/** Liegt der Ort in Deutschland? Beim eigenen Standort weiß es der Warndienst, solange gilt grob der Kartenausschnitt */
+function inGermany(p) {
+  if (p.id !== 'gps') return placeArea(p).country === 'Deutschland';
+  const e = alerts.get(p);
+  return e?.data ? true : e?.error?.kind === 'uncovered' ? false : windArea(p) === GERMANY;
 }
-/** Welche Vorhersage gerade zu sehen ist. backup: DWD springt für Open-Meteo ein */
+/** Reihenfolge bei "Automatisch" (Wunsch vom 29.12.2026): in Deutschland zuerst der DWD */
+const autoOrder = (p) => (inGermany(p) ? ['dwd', 'om', 'met'] : ['om', 'met', 'dwd']);
+const entryOf = (p, k) => SOURCES_LIST[k].service.get(p);
+/** Quelle ist ausgefallen und hat nichts Brauchbares mehr */
+function isDown(e) { return Boolean(e?.error) && (!e.data || nowSec() - e.at > 3 * 3600); }
+const noStation = (p) => entryOf(p, 'dwd')?.error?.kind === 'uncovered';
+
+/** Der Reihe nach laden, bis eine Quelle etwas liefert. So bleibt es im Normalfall bei einem Abruf */
+async function loadAuto(p, force = false) {
+  if (p.id === 'gps') await alerts.load(p, force); // sagt, ob der Standort in Deutschland liegt
+  for (const k of autoOrder(p)) {
+    await SOURCES_LIST[k].service.load(p, force);
+    if (!isDown(entryOf(p, k))) break;
+  }
+  if (!forecast.get(p)?.loading) showStation(p); // erst danach ist die Höhe des Ortes bekannt
+}
+
+/** Welche Vorhersage gerade zu sehen ist. backup: Name der ausgefallenen ersten Wahl, für die gerade eine andere Quelle einspringt */
 function shown(p) {
-  if (source !== 'auto') return { e: SOURCES_LIST[source].service.get(p), used: source, backup: false };
-  const [om, own] = [forecast.get(p), dwd.get(p)];
-  if (needsBackup(p) && own?.data && own.at > (om.at ?? 0)) return { e: own, used: 'dwd', backup: true };
-  return { e: om, used: 'om', backup: false };
+  if (source !== 'auto') return { e: entryOf(p, source), used: source, backup: null };
+  const order = autoOrder(p).filter((k) => entryOf(p, k)?.error?.kind !== 'uncovered'); // keine Station ist kein Ausfall
+  const first = order[0];
+  if (!isDown(entryOf(p, first))) return { e: entryOf(p, first), used: first, backup: null };
+  const good = order.find((k) => entryOf(p, k)?.data && !isDown(entryOf(p, k)) && nowSec() - entryOf(p, k).at < 3 * 3600);
+  if (good) return { e: entryOf(p, good), used: good, backup: first };
+  // Alles ausgefallen: der neueste gespeicherte Stand, mit Meldung und Alter
+  const used = order.filter((k) => entryOf(p, k)?.data).sort((a, b) => entryOf(p, b).at - entryOf(p, a).at)[0] ?? first;
+  return { e: entryOf(p, used), used, backup: null };
 }
+const SHORT = { om: 'Open-Meteo', met: 'MET Norway', dwd: 'Der DWD' };
+const autoText = (p) => (!inGermany(p) ? 'Automatisch: im Ausland Open-Meteo, bei Ausfall MET Norway, dann der DWD.'
+  : noStation(p) ? 'Automatisch: Der DWD hat hier keine Station, deshalb Open-Meteo.' : 'Automatisch: in Deutschland der DWD, bei Ausfall Open-Meteo, dann MET Norway.');
 
 /** Auswahl offen: So lange nicht neu zeichnen, sonst klappt das Menü zu */
 let picking = 0;
@@ -333,9 +368,10 @@ function sourceHtml(view, p) {
     if (Math.abs(higher) >= 200) lines.push(`Achtung: ${Math.round(Math.abs(higher))} m ${higher > 0 ? 'höher' : 'tiefer'} als dein Ort, Temperatur und Wind weichen ab.`);
   } else {
     lines.push(`<b>${e?.data ? 'Angezeigt' : 'Gewählt'}: ${text}</b>${elevation === null ? '' : ` (${Math.round(elevation)} m)`}`);
-    lines.push(source === 'auto' ? 'Bei einem Ausfall springt der DWD ein.' : note);
+    if (source !== 'auto') lines.push(note);
     if (near) lines.push(`Nächste DWD-Station: ${stationText(near)}`);
   }
+  if (source === 'auto') lines.push(autoText(p));
   const option = ([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.name}</option>`;
   const all = Object.entries(SOURCES_LIST);
   const groups = [...new Set(all.map(([, x]) => x.group))].map((g) => [g, all.filter(([, x]) => x.group === g)]);
@@ -483,7 +519,7 @@ function forecastNotice(p, now) {
   const { e, used, backup } = shown(p);
   const retry = retryBtn(used === 'om' ? 'forecast' : used);
   if (backup) {
-    return `<div class="notice"><strong>Open-Meteo ist gerade nicht verfügbar.</strong> ${esc(forecast.get(p).error.message)}. Du siehst stattdessen die Vorhersage des DWD, geladen ${age(e.at, now)}.<br>${retryBtn('forecast')}</div>`;
+    return `<div class="notice"><strong>${SHORT[backup]} ist gerade nicht verfügbar.</strong> ${esc(entryOf(p, backup).error.message)}. Du siehst stattdessen die Vorhersage von ${used === 'dwd' ? 'der DWD-Station' : SHORT[used]}, geladen ${age(e.at, now)}.<br>${retryBtn(backup === 'om' ? 'forecast' : backup)}</div>`;
   }
   if (e?.error) {
     return `<div class="notice bad" role="alert"><strong>Vorhersage konnte nicht geladen werden.</strong> ${esc(e.error.message)}. ${
@@ -502,7 +538,7 @@ function tzNote(p, now) {
 }
 
 const SOURCES = `<footer class="sources">
-  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) oder Deutscher Wetterdienst, über Bright Sky (Symbole abgeleitet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
+  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), Deutscher Wetterdienst über Bright Sky (Symbole abgeleitet) oder <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0, umgerechnet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
   <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
@@ -571,8 +607,9 @@ function renderHome(p) {
           <span class="d-min">${int(d.min)}°</span>
           <span><span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>${levels[i] ? dots(levels[i].level) : ''}</span>
           <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`;
-      const near = days.slice(0, HOURLY_DAYS).map(row);
-      const far = days.slice(HOURLY_DAYS).map((d, i) => row(d, i + HOURLY_DAYS));
+      const hourly = hourlyDays(days);
+      const near = days.slice(0, hourly).map(row);
+      const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
@@ -599,7 +636,7 @@ function accuracyHtml(p, key, day, now) {
     return `<p class="stand">Vorhersagegenauigkeit: ${e?.loading ? 'wird geladen …' : 'gerade unbekannt, der Vergleich der Modelle fehlt.'}</p>`;
   }
   const same = Math.round(a.lo) === Math.round(a.hi);
-  const rain = day >= HOURLY_DAYS ? 'Ob es an diesem Tag regnet, lässt sich so weit voraus kaum sagen.'
+  const rain = day >= 7 ? 'Ob es an diesem Tag regnet, lässt sich so weit voraus kaum sagen.'
     : a.ofWet < 2 ? '' : a.wet === 0 ? 'Kein Modell erwartet nennenswerten Regen.'
       : `${a.wet === a.ofWet ? `Alle ${a.ofWet} Modelle erwarten` : `${a.wet} von ${a.ofWet} Modellen ${a.wet === 1 ? 'erwartet' : 'erwarten'}`} Regen (ab 1 mm).`;
   return `<section class="card acc" aria-label="Vorhersagegenauigkeit"><p><strong>Vorhersagegenauigkeit: ${LEVEL_TEXT[a.level]}</strong> ${dots(a.level)}</p>
@@ -655,7 +692,7 @@ function renderDay(p, key) {
       const rel = dayName(d.key, today, true);
       const data = accuracyData(p, now);
       const range = (t) => rangeAt(data, t);
-      const weekTwo = i >= HOURLY_DAYS;
+      const weekTwo = i >= hourlyDays(days);
       const past = d.hours.filter((h) => h.t + 3600 <= now);
       html += `<div class="day-head">${nav(days[i - 1], '‹', 'Vorheriger Tag')}
           <h2>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(d.key)}</h2>${nav(days[i + 1], '›', 'Nächster Tag')}</div>
@@ -683,7 +720,7 @@ function renderDay(p, key) {
         <p class="stand">Stunde antippen für gefühlte Temperatur, UV-Wert, Sonne und Wolken. Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur, Wind, UV-Wert und Wolken zu Beginn, Regen, Böen, Sonne und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>`;
       }
       html += `${optional(() => accuracyHtml(p, d.key, i, now))}${sourceHtml('day', p)}
-        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${used === 'dwd' ? '' : `, ${SOURCES_LIST[used].text}.`} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
+        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : used === 'met' ? 'Quelle: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0), umgerechnet.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${['dwd', 'met'].includes(used) ? '' : `, ${SOURCES_LIST[used].text}.`}${used === 'dwd' || used === 'met' ? ' Die „Spanne der Modelle“ stammt aus fünf anderen Modellen, die Temperatur kann deshalb daneben liegen.' : ''} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
     }
   } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);
@@ -822,7 +859,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry') ({ alerts, dwd, ski, avalanche, ...models }[el.dataset.what] ?? forecast).load(active(), true);
+  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry' && source === 'auto' && ['forecast', 'dwd', 'met'].includes(el.dataset.what)) loadAuto(active(), true); else if (act === 'retry') ({ alerts, dwd, met, ski, avalanche, ...models }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'ski-edit') { skiEdit = true; render(); }
   if (act === 'ski-area') { const a = skiAreas?.list?.find((x) => x.n === el.dataset.name); if (a) setSki(active(), areaToSki(a)); }
   if (act === 'ski-off') { skiEdit = false; delete active().ski; savePlaces(); go('#/', true); }
@@ -902,7 +939,7 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
 (async () => {
   if (history.state?.depth === undefined) history.replaceState({ depth: 0 }, '');
   const p = active();
-  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p), p.ski && ski.restore(p), p.ski && skiAlt.restore(p), statesOf(p.ski?.regions).length && avalanche.restore(p),
+  if (p) await Promise.all([forecast.restore(p), dwd.restore(p), met.restore(p), ...Object.values(models).map((s) => s.restore(p)), alerts.restore(p), accuracy.restore(p), p.ski && ski.restore(p), p.ski && skiAlt.restore(p), statesOf(p.ski?.regions).length && avalanche.restore(p),
     // Bekannter Küstenort: kurz auf den Rechenteil warten, damit die Zeile nicht nachrutscht
     read(`tide:${placeKey(p)}`)?.station?.h && Promise.race([loadTides(p), new Promise((done) => { setTimeout(done, 300); })])]);
   onRoute();

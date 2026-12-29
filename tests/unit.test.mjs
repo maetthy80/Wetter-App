@@ -6,11 +6,12 @@ import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccuracy, rangeAt } from '../js/accuracy.js';
 import { chartHtml, hourAtX } from '../js/day-chart.js';
-import { buildDays, currentWeather, dayCode, dayParts, hourAt, parseForecast } from '../js/forecast.js';
+import { buildDays, currentWeather, dayCode, dayParts, hourAt, hourlyDays, parseForecast } from '../js/forecast.js';
 import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '../js/astro.js';
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
+import { metCode, metForecastUrl, parseMet } from '../js/met.js';
 import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
 import H from './browser-helpers.cjs';
 import { Particles, RIM } from '../js/wind-particles.js';
@@ -645,4 +646,17 @@ test('Ski-Ersatz: Stunden aus MET Norway, Bergstation, Windchill', () => {
   assert.ok(Math.abs(windChill(-10, 30) - -19.5) < 0.1); assert.equal(windChill(null, 5), null); assert.equal(windChill(-5, 2), -5);
   const days = skiDays(parseBackup({ tz: 'Europe/Vienna', valley, peak, air: null }, p), nowMs / 1000);
   assert.equal(days[0].key, '2026-12-26'); assert.equal(days[0].fresh, null, 'Schnee vor dem Abruf ist unbekannt'); assert.ok(days.every((d) => d.level <= 2 && d.why[0] === 'Wind unbekannt'));
+});
+
+test('MET Norway: Stunden, grobe Schritte, Höchstwert, Symbole', () => {
+  const nowMs = Date.parse('2026-12-25T14:20:00Z');
+  assert.equal(new URL(metForecastUrl({ lat: 51.31271, lon: 9.47972 }, 170.4)).search, '?lat=51.313&lon=9.480&altitude=170'); assert.ok(!metForecastUrl({ lat: 1, lon: 2 }).includes('altitude'));
+  const fc = parseMet(H.met(nowMs, 'https://x/?altitude=0'), { lat: 51.3, lon: 9.5 }, 'Europe/Berlin');
+  assert.equal(currentWeather(fc, nowMs / 1000).temp, 15, 'beginnt der Dienst mit der nächsten Stunde, gilt diese'); assert.equal(fc.hours[0].wind, 7.2); assert.equal(fc.hours[0].gust, null);
+  const days = buildDays(fc, nowMs / 1000); assert.ok(days.length >= 9); assert.equal(Math.round(days.reduce((s, d) => s + d.mm, 0)), 12); assert.ok(hourlyDays(days) >= 2 && hourlyDays(days) <= 3); assert.equal(hourlyDays([{ hours: [{}] }]), 7);
+  const step = (i, temp, hi, lo) => ({ time: new Date(nowMs - 1200000 + i * 6 * 3600000).toISOString(), data: { instant: { details: { air_temperature: temp } }, next_6_hours: { summary: { symbol_code: 'rain' }, details: { air_temperature_max: hi, air_temperature_min: lo, precipitation_amount: 6 } } } });
+  const h = parseMet({ properties: { timeseries: Array.from({ length: 30 }, (_, i) => step(i, 10, i === 1 ? 18 : 10, i === 2 ? 3 : 10)) } }, { lat: 0, lon: 0 }, 'Europe/Berlin').hours;
+  assert.deepEqual([Math.max(...h.map((x) => x.temp)), Math.min(...h.map((x) => x.temp)), h[0].mm, h[0].coarse], [18, 3, 1, true]);
+  assert.deepEqual(['clearsky_day', 'fair_night', 'partlycloudy_day', 'cloudy', 'fog', 'lightrain', 'heavyrainshowers_day', 'sleet', 'lightsnow', 'lightssnowshowersandthunder_day', 'lightssleetshowers_night', 'unbekannt', undefined].map(metCode), [0, 1, 2, 3, 45, 61, 82, 68, 71, 95, 68, null, null]);
+  assert.throws(() => parseMet({}, { lat: 0, lon: 0 }, 'UTC'));
 });

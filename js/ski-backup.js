@@ -2,6 +2,7 @@
 // Wind, Böen und Sonne von der passenden DWD-Bergstation über Bright Sky. Gleiches Format wie parseSki.
 import { sunPosition } from './astro.js';
 import { dwdUrl, parseDwd, pickStation } from './dwd.js';
+import { between, metSteps, rainPerHour } from './met.js';
 import { codeFor, snowOf, spot } from './ski.js';
 import { distanceKm } from './tides.js';
 
@@ -19,22 +20,9 @@ export function pickMountain(json, p, now) {
   return !s ? null : { name: s.name, height: s.height, lat: s.lat, lon: s.lon, km: distanceKm({ lat, lon }, s) };
 }
 
-/** Antwort von MET Norway auf Stunden bringen. Nach etwa 2,5 Tagen kommen nur noch 6-Stunden-Schritte, dazwischen wird gemittelt */
-export function metHours(json) {
-  const list = json?.properties?.timeseries;
-  if (!Array.isArray(list) || list.length < 24) throw new Error('Unerwartete Antwort von MET Norway');
-  const rows = list.map(({ time, data: d }) => ({ t: Date.parse(time) / 1000, temp: num(d?.instant?.details?.air_temperature), cloud: num(d?.instant?.details?.cloud_area_fraction), one: d?.next_1_hours, six: d?.next_6_hours }));
-  const out = [];
-  for (let i = 0; i < rows.length - 1; i++) {
-    const [a, b] = [rows[i], rows[i + 1]];
-    const n = (b.t - a.t) / 3600;
-    if (!Number.isInteger(n) || n < 1 || n > 6 || a.temp === null || b.temp === null) throw new Error('Unerwartete Antwort von MET Norway');
-    const [next, span] = n === 1 && a.one ? [a.one, 1] : [a.six, 6];
-    const mm = num(next?.details?.precipitation_amount);
-    for (let k = 0; k < n; k++) out.push({ t: a.t + k * 3600, temp: a.temp + ((b.temp - a.temp) * k) / n, end: a.temp + ((b.temp - a.temp) * (k + 1)) / n, cloud: a.cloud, mm: mm === null ? null : mm / span, thunder: /thunder/.test(next?.summary?.symbol_code ?? ''), coarse: n > 1 });
-  }
-  return out;
-}
+/** Antwort von MET Norway auf das Nötige verkleinern */
+export const metHours = (json) => metSteps(json).map((s) => ({ t: s.t, temp: between(s, 'air_temperature', s.k), end: between(s, 'air_temperature', s.k + 1), cloud: num(s.a.cloud_area_fraction),
+  mm: rainPerHour(s), thunder: /thunder/.test(s.next?.summary?.symbol_code ?? ''), coarse: s.n > 1 }));
 
 /** Gefühlte Temperatur nach der üblichen Windchill-Formel (Wind in km/h) */
 export const windChill = (temp, wind) => (temp === null || wind === null || temp > 10 || wind < 5 ? temp : 13.12 + 0.6215 * temp + (0.3965 * temp - 11.37) * wind ** 0.16);

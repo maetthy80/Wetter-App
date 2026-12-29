@@ -15,7 +15,7 @@ Ohne Server, ohne Konto, ohne Tracking. Orte werden nur auf dem Gerät gespeiche
 - **Android:** Adresse in Chrome öffnen, Menü ⋮, „Zum Startbildschirm hinzufügen“ oder „App installieren“.
 
 ## Quellen
-Vorhersage: Open-Meteo oder Deutscher Wetterdienst (wählbar) · Ortssuche: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, Ortsnamen von GeoNames) ·
+Vorhersage: Open-Meteo, Deutscher Wetterdienst oder [MET Norway](https://www.met.no/en) (CC BY 4.0, umgerechnet), wählbar · Ortssuche: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, Ortsnamen von GeoNames) ·
 Warnungen und Radar: [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) ·
 Radar im Ausland: [RainViewer](https://www.rainviewer.com/) ·
 Gezeiten: gerechnet mit [Neaps](https://github.com/openwatersio/neaps) (MIT, siehe `vendor/neaps/LICENSE`), Pegeldaten [TICON-4](https://doi.org/10.17882/109129)

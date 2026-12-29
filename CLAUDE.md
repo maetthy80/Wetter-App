@@ -28,6 +28,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Vorhersage: https://api.open-meteo.com/v1/forecast
 - Ortssuche: https://geocoding-api.open-meteo.com/v1/search
 - Vorhersage DWD: https://api.brightsky.dev/weather?lat=..&lon=..&date=..&last_date=..
+- Vorhersage MET Norway: https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=..&lon=..&altitude=..
 - Warnungen: https://api.brightsky.dev/alerts?lat=..&lon=..
 - Radar: https://api.brightsky.dev/radar?lat=..&lon=..&distance=..
 - Doku: https://api.brightsky.dev/openapi.json
@@ -71,9 +72,12 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Aussehen der Windkarte (Wunsch vom 25.12.2026): fließende Linien (`js/wind-flow.js`, Bewegung in `js/wind-particles.js`), weiche Farben mit auslaufendem Rand,
   keine Pfeile. Zahlen bei jedem Zoom im Abstand von rund 60 bis 90 Bildpunkten (`labelSpots`; 94 waren zu weit auseinander), höchstens im Viertel des Rasters. Die Linien laufen nur, solange die Seite zu sehen ist (`leave()`), bei reduzierter Bewegung stehen sie mit Pfeilspitzen.
   Der Filter `#wind-map` in `index.html` trennt Meer und Wald, die im einfachen Grau gleich aussehen. Städte, Grenzen und Küste müssen durch die Farbe hindurch lesbar bleiben (Rückmeldung vom 25.12.2026), deshalb `mix-blend-mode` statt bloßer Deckkraft.
-- Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo (beste Mischung oder
-  Modell ECMWF, UKMO, ICON, GFS), DWD. Unter dem Menü steht immer, was gerade angezeigt wird. „Automatisch“ nimmt den DWD
-  nur, wenn Open-Meteo ausfällt und dessen Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis.
+- Quelle der Vorhersage wählbar (Wunsch vom 25.12.2026): Automatisch, Open-Meteo (beste Mischung oder Modell ECMWF, UKMO, ICON, GFS), MET Norway, DWD. Unter dem Menü steht
+  immer, was gerade angezeigt wird. Reihenfolge bei „Automatisch“ (Wunsch vom 29.12.2026, `autoOrder`): in Deutschland DWD, Open-Meteo, MET Norway; im Ausland Open-Meteo, MET Norway, DWD.
+  Die nächste Quelle springt nur ein, wenn die vorige ausfällt und deren Daten über 3 Stunden alt sind, immer mit sichtbarem Hinweis. Keine DWD-Station in der Nähe ist kein Ausfall.
+  Deutschland steht am Ort (`placeArea`), beim eigenen Standort weiß es der Warndienst (`inGermany`). Der DWD reicht nur etwa 10 statt 14 Tage.
+- MET Norway (`js/met.js`, Wunsch vom 29.12.2026): `https://api.met.no/weatherapi/locationforecast/2.0/complete` mit Höhe (`altitude`), CORS frei, ohne Schlüssel, CC BY 4.0. Wind kommt in m/s, Böen
+  und Regenrisiko fehlen („–“). Nach etwa 2,5 Tagen nur 6-Stunden-Schritte (`coarse`), solche Tage zeigt die App nur in Tagesabschnitten (`hourlyDays`). Antwort beginnt mit der nächsten vollen Stunde.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.

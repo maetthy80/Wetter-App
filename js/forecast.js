@@ -101,6 +101,12 @@ export function buildDays(fc, now) {
     }));
 }
 
+/** So viele Tage ab heute haben echte Stundenwerte, der Rest wird in Tagesabschnitten gezeigt */
+export function hourlyDays(days) {
+  const i = days.findIndex((d) => d.hours.some((h) => h.coarse));
+  return i < 0 ? HOURLY_DAYS : Math.min(HOURLY_DAYS, i);
+}
+
 /** Tagesabschnitte für die zweite Woche */
 const PARTS = [['Nacht', 0, 6], ['Vormittag', 6, 12], ['Nachmittag', 12, 18], ['Abend', 18, 24]];
 export function dayParts(hours, tz) {
@@ -117,6 +123,6 @@ export const hourAt = (fc, now) => fc.hours.find((h) => h.t <= now && now < h.t 
 /** Aktuelles Wetter. Ist der Messwert zu alt (z. B. offline), gilt die Vorhersage für diese Stunde. */
 export function currentWeather(fc, now) {
   if (fc.current && now - fc.current.t < 3600) return { ...fc.current, fromForecast: false };
-  const h = hourAt(fc, now);
+  const h = hourAt(fc, now) ?? (fc.hours[0]?.t > now && fc.hours[0].t - now < 3600 ? fc.hours[0] : null); // manche Dienste beginnen erst mit der nächsten Stunde
   return h ? { ...h, humidity: null, fromForecast: true } : null;
 }

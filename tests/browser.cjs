@@ -31,9 +31,10 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
+  await page.route('https://api.open-meteo.com/v1/elevation**', answer('elevation'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.has('elevation'), answer('ski'));
@@ -399,6 +400,44 @@ const tests = {
     await p.later(3600000); await p.reload(); await p.sees('.now', 'geladen gerade eben'); const main = asked.filter((q) => q.has('current')); assert.ok(main.length > 0 && main.every((q) => !q.has('models')), 'kein Modellname bei der besten Mischung'); await p.done();
   },
 
+  async 'Automatisch in Deutschland: erst DWD, dann Open-Meteo, dann MET Norway'(b, url) {
+    const DE = { ...KASSEL, region: 'Hessen, Deutschland' };
+    const setup = async (over = {}, place = DE, context = {}) => {
+      const n = { dwd: 0, om: 0, met: 0, elevation: 0 };
+      const good = { dwd: (u) => ({ json: H.dwd(u) }), forecast: (u) => ({ json: H.forecast(NOW, 'Europe/Berlin', u) }), met: (u) => ({ json: H.met(NOW, u) }), elevation: () => ({ json: { elevation: [170] } }), stations: () => ({ json: H.stations }), ...over };
+      const count = (k, f) => (u) => { n[k]++; return f(u); };
+      const p = await open(b, url, { place, context, mocks: { ...good, dwd: count('dwd', good.dwd), forecast: count('om', good.forecast), met: count('met', good.met), elevation: count('elevation', good.elevation) } });
+      p.n = n; return p;
+    };
+    const p = await setup(); await p.sees('.source', 'Angezeigt: DWD-Station Kassel-Calden, 277 m hoch'); await p.sees('.source', 'in Deutschland der DWD'); assert.equal(await p.text('.now .temp'), '21°');
+    assert.deepEqual(p.n, { dwd: 1, om: 0, met: 0, elevation: 1 }, 'ein Abruf reicht, die Höhe entscheidet über die Station'); await p.reload(); await p.sees('.now', '21°'); assert.equal(p.n.elevation, 1, 'Höhe ist gemerkt');
+    await p.click('.days a'); await p.sees('#view-day', 'Die „Spanne der Modelle“ stammt aus fünf anderen Modellen'); await p.click('.back');
+    // Kurzer Ausfall: DWD-Stand bleibt. Langer Ausfall: Open-Meteo springt sichtbar ein
+    p.m.dwd = () => ({ status: 500 }); await p.later(3600000); await p.reload(); await p.sees('#view-home .bad', 'konnte nicht geladen werden'); assert.equal(await p.text('.now .temp'), '21°');
+    await p.later(3 * 3600000); await p.reload(); await p.sees('#view-home', 'Der DWD ist gerade nicht verfügbar'); await p.sees('#view-home', 'Vorhersage von Open-Meteo'); await p.sees('.source', 'Angezeigt: Open-Meteo'); await p.done();
+    // Keine Station ist kein Ausfall: Open-Meteo ohne Warnhinweis
+    const none = await setup({ dwd: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }), stations: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }) });
+    await none.sees('.source', 'Der DWD hat hier keine Station, deshalb Open-Meteo'); await none.sees('.now', '4°'); assert.doesNotMatch(await none.locator('#view-home').innerText(), /nicht verfügbar|konnte nicht geladen/); await none.done();
+    // Beide fallen aus: MET Norway. Alle drei: klare Meldung
+    const last = await setup({ dwd: () => ({ status: 500 }), forecast: () => ({ status: 429 }) }); await last.sees('#view-home', 'Vorhersage von MET Norway'); await last.sees('.source', 'Angezeigt: MET Norway'); await last.done();
+    const all = await setup({ dwd: () => ({ status: 500 }), forecast: () => ({ status: 429 }), met: () => 'offline' }); await all.sees('#view-home .bad', 'Es sind keine älteren Daten gespeichert'); all.m.dwd = (u) => ({ json: H.dwd(u) }); await all.click('#view-home .bad [data-act=retry]'); await all.sees('.now', '21°'); await all.done();
+    // Ausland: Open-Meteo zuerst, bei Ausfall MET Norway statt der DWD-Station
+    const AU = { id: 'a', name: 'Birdsville', region: 'Queensland, Australien', lat: -25.9, lon: 139.35, tz: 'Australia/Brisbane' };
+    const au = await setup({}, AU); await au.sees('.source', 'im Ausland Open-Meteo'); assert.deepEqual([au.n.dwd, au.n.met], [0, 0]); await au.done();
+    const out = await setup({ forecast: () => ({ status: 429 }), stations: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }) }, AU); await out.sees('#view-home', 'Open-Meteo ist gerade nicht verfügbar'); await out.sees('.source', 'Angezeigt: MET Norway'); assert.equal(out.n.dwd, 0); await out.done();
+    // Eigener Standort: Straßburg liegt im Kartenausschnitt, aber nicht in Deutschland. Das weiß der Warndienst
+    const GPS = { id: 'gps', name: 'Mein Standort', region: '', lat: 48.57, lon: 7.75, at: NOW / 1000 };
+    const fr = await setup({ alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }) }, GPS); await fr.sees('.source', 'im Ausland Open-Meteo'); await fr.sees('.now', '4°'); assert.equal(fr.n.dwd, 0); await fr.done();
+    const de = await setup({}, { ...GPS, lat: 51.31, lon: 9.48 }); await de.sees('.source', 'Angezeigt: DWD-Station'); assert.equal(de.n.om, 0); await de.done();
+  },
+
+  async 'MET Norway: Stunden nur solange es echte gibt, danach Tagesabschnitte'(b, url) {
+    const p = await open(b, url, { width: 320, mocks: { met: (u) => ({ json: H.met(NOW, u) }) } }); await p.sees('.now', '4°'); await p.selectOption('#source-home', 'met'); await p.sees('.source', 'Angezeigt: MET Norway (Yr)');
+    const near = await p.locator('.days').first().locator('li').count(); assert.ok(near >= 2 && near <= 3, String(near)); await p.sees('#view-home', 'Danach nur grober Trend');
+    await p.locator('.days a').nth(1).click(); await p.sees('#view-day', 'MET Norway (CC BY 4.0)'); assert.equal(await p.locator('.hour').count(), 24); await p.click('.back');
+    await p.locator('.days a').nth(near).click(); await p.sees('.parts', 'Vormittag'); assert.equal(await p.locator('.hour').count(), 0); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= 320); await p.done();
+  },
+
   async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {
     let asked = 0;
     const p = await open(b, url, { hash: '#/wind', mocks: { wind: (u) => { asked++; return { json: H.wind(NOW, u) }; } } });
@@ -571,14 +610,14 @@ const tests = {
   },
 
   async 'Modellauswahl: jeder Menüpunkt ändert Werte und Beschriftung'(b, url) {
-    const p = await open(b, url);
+    const p = await open(b, url, { mocks: { met: (u) => ({ json: H.met(NOW, u) }) } });
     await p.sees('.now', '4°');
     const temp = () => p.text('.now .temp');
-    for (const [key, t, text] of [['ecmwf', '14°', 'Modell ECMWF'], ['ukmo', '24°', 'Modell UKMO'], ['icon', '34°', 'Modell ICON'], ['gfs', '44°', 'Modell GFS'], ['dwd', '21°', 'DWD-Station Kassel-Calden'], ['om', '4°', 'Open-Meteo, beste Mischung'], ['ecmwf', '14°', 'Modell ECMWF'], ['auto', '4°', 'Open-Meteo, beste Mischung']]) {
+    for (const [key, t, text] of [['ecmwf', '14°', 'Modell ECMWF'], ['ukmo', '24°', 'Modell UKMO'], ['icon', '34°', 'Modell ICON'], ['gfs', '44°', 'Modell GFS'], ['dwd', '21°', 'DWD-Station Kassel-Calden'], ['met', '14°', 'MET Norway (Yr)'], ['om', '4°', 'Open-Meteo, beste Mischung'], ['ecmwf', '14°', 'Modell ECMWF'], ['auto', '4°', 'Open-Meteo, beste Mischung']]) {
       await p.locator('#source-home').tap(); await p.selectOption('#source-home', key);
       await p.sees('.source', `Angezeigt: ${text}`); assert.equal(await temp(), t, key); assert.equal(await p.inputValue('#source-home'), key);
     }
-    await p.sees('.source', 'Bei einem Ausfall springt der DWD ein');
+    await p.sees('.source', 'Automatisch: im Ausland Open-Meteo');
     // Reicht ein Modell keine 14 Tage und kennt kein Regenrisiko, fehlen nur diese Angaben
     p.m.forecast = (u) => { const j = H.forecast(NOW, 'Europe/Berlin', u); j.hourly.precipitation_probability = j.hourly.precipitation_probability.map(() => null); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i < 110 ? v : null)); return { json: j }; };
     await p.later(2 * 3600000); await p.selectOption('#source-home', 'gfs'); await p.waitForFunction(() => document.querySelectorAll('.days li').length === 4);
