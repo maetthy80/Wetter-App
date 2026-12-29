@@ -12,6 +12,8 @@ const CODES = {
   80: ['Leichte Schauer', 'shower'], 81: ['Regenschauer', 'shower'], 82: ['Heftige Schauer', 'rain3'],
   85: ['Schneeschauer', 'snowshower'], 86: ['Starke Schneeschauer', 'snow2'],
   89: ['Hagel', 'hail'],
+  // Eigene Zeichen der App für mehrere Stunden, siehe dayCode: mehr Sonne als Regen
+  180: ['Meist freundlich, zeitweise Regen', 'sunrain'], 185: ['Meist freundlich, zeitweise Schnee', 'sunsnow'],
   95: ['Gewitter', 'thunder'], 96: ['Gewitter mit Hagel', 'hail'], 99: ['Schweres Gewitter mit Hagel', 'hail'],
 };
 
@@ -29,6 +31,11 @@ const drop = (x, y, l = 6) => `<path class="i-rain" d="M${x} ${y}l-${l / 3} ${l}
 const flake = (x, y) => `<circle class="i-snow" cx="${x}" cy="${y}" r="2.200"/>`;
 const BOLT = '<path class="i-bolt" d="M25 28l-6 9h5l-2 8 8-11h-5l3-6z"/>';
 
+// Große Sonne vorn, kleine Wolke dahinter: Wo die Sonne liegt, ist die Wolke ausgeschnitten
+const FRONT = `<g class="i-sun" transform="translate(-5 -5)"><circle cx="24" cy="24" r="11"/><g class="i-ray">${[0, 45, 180, 225, 270, 315].map((a) => `<path d="M24 6.500v3" transform="rotate(${a} 24 24)"/>`).join('')}</g></g>`;
+const BEHIND = '<path class="i-cloud" transform="translate(17 13) scale(.7)" d="M14 34A8 8 0 0 1 5.750 26.920 18.570 18.570 0 0 0 21.420 9.120 11 11 0 0 1 34.6 16 9 9 0 0 1 35 34z"/>';
+const front = (day) => BEHIND + (day ? FRONT : `<g transform="translate(-6 -4)">${MOON}</g>`);
+
 const ART = {
   clear: (d) => (d ? SUN : MOON_BIG),
   mostly: (d) => `${d ? SUN : MOON_BIG}<g transform="translate(19 22) scale(.6)">${CLOUD}</g>`,
@@ -45,6 +52,8 @@ const ART = {
   snow2: () => LOW + flake(15, 35) + flake(24, 35) + flake(33, 35) + flake(19.500, 42) + flake(28.500, 42),
   shower: (d) => `<g transform="translate(0 -4)">${back(d)}${small}${CLOUD}</g></g>${drop(18, 36)}${drop(28, 36)}`,
   snowshower: (d) => `<g transform="translate(0 -4)">${back(d)}${small}${CLOUD}</g></g>${flake(17, 39)}${flake(27, 39)}`,
+  sunrain: (d) => front(d) + drop(33, 39, 5.5) + drop(41, 39, 5.5),
+  sunsnow: (d) => front(d) + flake(31, 42) + flake(40, 42),
   thunder: () => LOW + drop(15, 34) + BOLT + drop(36, 34),
   hail: () => LOW + flake(15, 37) + BOLT + flake(35, 37),
 };

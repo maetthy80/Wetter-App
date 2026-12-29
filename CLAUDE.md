@@ -80,7 +80,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   und Regenrisiko fehlen („–“). Nach etwa 2,5 Tagen nur 6-Stunden-Schritte (`coarse`), solche Tage zeigt die App nur in Tagesabschnitten (`hourlyDays`). Antwort beginnt mit der nächsten vollen Stunde.
 - Tagessymbol (`dayCode`, `daySymbol` in `js/forecast.js`, Wunsch vom 29.12.2026): gilt für 7 bis 20 Uhr, damit Regen in der Nacht keinen sonnigen Tag verdeckt. Regnet es nur nachts, steht „nachts“
   unter der Menge. Ist mindestens ein Drittel der hellen Stunden freundlich (Code 0 bis 2 zusammengezählt), zeigt
-  das Symbol Sonne und Regen bzw. Sonne und Wolken; Gewitter, Schneeregen und gefrierender Regen am Tag behalten immer ihr eigenes Zeichen.
+  das Symbol Sonne und Regen bzw. Sonne und Wolken. Gibt es mehr Sonnen- als Regenstunden, steht die Sonne groß vorn (eigene Codes 180 und 185, nur in `dayCode`); Gewitter, Schneeregen und gefrierender Regen am Tag behalten immer ihr eigenes Zeichen.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.
