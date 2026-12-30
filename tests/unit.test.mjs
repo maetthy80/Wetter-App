@@ -686,6 +686,7 @@ test('Umgebung: Orte wählen, bewerten, antworten', async () => {
     if (km) assert.ok(towns.every((t) => distanceKm(ulla, t) <= km)); else { assert.equal(cc, 'AU'); assert.ok(['Sydney', 'Perth', 'Darwin'].every((n) => towns.some((t) => t.name === n))); }
   }
   const de = await pickTowns({ name: 'x', lat: 51.31, lon: 9.48 }, 'land', load); assert.equal(de.cc, 'DE'); assert.ok(['München', 'Köln', 'Hamburg'].every((n) => de.towns.some((t) => t.name === n)));
+  const wide = (await pickTowns({ name: 'x', lat: 50.11, lon: 8.68 }, 'wide', load)).towns.map((t) => t.name); for (const n of ['Berlin', 'Paris', 'München', 'Prag']) assert.ok(wide.includes(n), `${n} fehlt: große Städte zuerst, auch über Feldgrenzen`);
   const fiji = await pickTowns({ name: 'x', lat: -16.8, lon: -179.99 }, 'region', load); assert.ok(fiji.towns.length === 3 && fiji.towns.every((t) => Math.abs(lonNear(t.lon, -179.99) + 179.99) < 3), 'über die Datumsgrenze');
   assert.equal((await pickTowns({ name: 'x', lat: 30, lon: -40 }, 'land', load)).towns.length, 1); assert.ok(spread([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 0, lon: 9 }], 2).length === 2);
   assert.deepEqual([[1, 0], [0, 1], [-1, -1], [0, -1]].map(([y, x]) => wayTo({ lat: 0, lon: 0 }, { lat: y, lon: x })), ['nördlich', 'östlich', 'südwestlich', 'westlich']);

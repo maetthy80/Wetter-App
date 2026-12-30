@@ -12,25 +12,35 @@ if (!existsSync(tilesFile)) writeFileSync(tilesFile, 'export const TOWN_TILES = 
 const { SCOPES, distanceKm, spread } = await import('../js/around.js');
 
 const GAP = 4; // km, dichter stehen auf der Karte nie zwei Orte
-const german = new Map(JSON.parse(readFileSync(process.argv[3])).features.map(({ properties: p }) => [p.GEONAMESID, p.NAME_DE]).filter(([id, n]) => id > 0 && n));
+const places = JSON.parse(readFileSync(process.argv[3])).features.map((f) => f.properties).filter((p) => p.NAME_DE);
+const german = new Map(places.filter((p) => p.GEONAMESID > 0).map((p) => [p.GEONAMESID, p.NAME_DE]));
+// Manche Nummern fehlen (etwa Prag), dann hilft gleicher Name in der Nähe
+const byName = new Map(places.map((p) => [p.NAME, p]));
+const nameDe = (t) => { const p = byName.get(t.name); return german.get(t.geonameid) ?? (p && distanceKm({ lat: p.LATITUDE, lon: p.LONGITUDE }, { lat: t.latitude, lon: t.longitude }) < 30 ? p.NAME_DE : t.name); };
 const all = Object.values(JSON.parse(readFileSync(process.argv[2]))).filter((t) => t.countrycode && t.population > 0)
-  .map((t) => ({ id: t.geonameid, name: String(german.get(t.geonameid) ?? t.name).replace(/ \(.*\)$/, ''), cc: t.countrycode, lat: +t.latitude.toFixed(3), lon: +t.longitude.toFixed(3), pop: t.population }))
+  .map((t) => ({ id: t.geonameid, name: String(nameDe(t)).replace(/ \(.*\)$/, ''), cc: t.countrycode, lat: +t.latitude.toFixed(3), lon: +t.longitude.toFixed(3), pop: t.population }))
   .sort((a, b) => b.pop - a.pop || a.id - b.id);
 
-const cells = new Map(); // Zellen von 0,1° für die schnelle Suche nach Nachbarn
-const kept = all.filter((t) => {
-  const [y, x] = [Math.floor(t.lat * 10), Math.floor(t.lon * 10)];
-  const r = Math.min(20, Math.ceil(1 / Math.max(0.05, Math.cos((t.lat * Math.PI) / 180))));
-  for (let i = y - 1; i <= y + 1; i++) for (let j = x - r; j <= x + r; j++) if (cells.get(`${i}_${j}`)?.some((o) => distanceKm(o, t) < GAP)) return false;
-  const k = `${y}_${x}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); return true;
-});
+const COARSE_GAP = 18; // km, für die groben Listen ab 300 km Umkreis
+function thin(list, gap, per) { // per: Zellen je Grad für die schnelle Suche nach Nachbarn, eine Zelle muss breiter als gap sein
+  const cells = new Map();
+  return list.filter((t) => {
+    const [y, x] = [Math.floor(t.lat * per), Math.floor(t.lon * per)];
+    const r = Math.min(20, Math.ceil(1 / Math.max(0.05, Math.cos((t.lat * Math.PI) / 180))));
+    for (let i = y - 1; i <= y + 1; i++) for (let j = x - r; j <= x + r; j++) if (cells.get(`${i}_${j}`)?.some((o) => distanceKm(o, t) < gap)) return false;
+    const k = `${y}_${x}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); return true;
+  });
+}
+const kept = thin(all, GAP, 10);
 const group = (list, key) => list.reduce((m, t) => { const k = key(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); return m; }, new Map());
-const save = (name, list) => writeFileSync(`${root}/data/towns/${name}.json`, `[\n${list.map((t) => JSON.stringify([t.id, t.name, t.cc, t.lat, t.lon])).join(',\n')}\n]\n`);
+const save = (name, list) => writeFileSync(`${root}/data/towns/${name}.json`, `[\n${list.map((t) => JSON.stringify([t.id, t.name, t.cc, t.lat, t.lon, Math.round(t.pop / 1000)])).join(',\n')}\n]\n`);
 
 mkdirSync(`${root}/data/towns`, { recursive: true });
-for (const f of readdirSync(`${root}/data/towns`)) if (/^(-?\d+_-?\d+|[A-Z]{2})\.json$/.test(f)) rmSync(`${root}/data/towns/${f}`);
-const tiles = group(kept, (t) => `${Math.floor(t.lat / 5)}_${Math.floor(t.lon / 5)}`);
-for (const [k, list] of tiles) save(k, list);
+for (const f of readdirSync(`${root}/data/towns`)) if (/^(g?-?\d+_-?\d+|[A-Z]{2})\.json$/.test(f)) rmSync(`${root}/data/towns/${f}`);
+const field = (t) => `${Math.floor(t.lat / 5)}_${Math.floor(t.lon / 5)}`;
+const tiles = group(kept, field);
+const coarse = group(thin(all, COARSE_GAP, 5), field);
+for (const [k, list] of tiles) { save(k, list); save(`g${k}`, coarse.get(k) ?? []); }
 const lands = group(kept, (t) => t.cc);
 for (const [cc, list] of lands) save(cc, spread(list, SCOPES.land.max)); // immer nach Einwohnern sortiert
 writeFileSync(tilesFile, `// Erzeugt von tools/build-towns.mjs. Felder von 5° mit Orten: Breite_Länge\nexport const TOWN_TILES = new Set('${[...tiles.keys()].sort().join(' ')}'.split(' '));\n`);

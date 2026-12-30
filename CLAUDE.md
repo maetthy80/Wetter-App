@@ -23,7 +23,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
 9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten`
 10. Skiwetter (Wunsch vom 26.12.2026, zuerst Österreich): Berg und Tal getrennt, Neuschnee, bester Skitag, eigene Seite `#/ski`
-11. Umgebung (Wunsch vom 30.12.2026): Karte mit schönem und schlechtem Wetter (50 km, 150 km, ganzes Land) und „Wo ist es am schönsten?“ mit Rangliste, eigene Seite `#/umgebung` im Menü
+11. Umgebung (Wunsch vom 30.12.2026): Karte mit schönem und schlechtem Wetter (50, 150, 300, 500 km, ganzes Land) und „Wo ist es am schönsten?“ mit Rangliste, eigene Seite `#/umgebung` im Menü;
+    eigener Standort und Vollbild (`#/umgebung/karte`) auf der Karte (Wunsch vom 31.12.2026)
 
 ## Daten
 - Vorhersage: https://api.open-meteo.com/v1/forecast
@@ -111,13 +112,15 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Regionen des Skigebiets, ab Stufe 4 ist ein Tag nie „gut“. Geprüft am 26.12.2026: alle 226 Gebiete mit Region stimmen mit der amtlichen Gesamtdatei überein.
 - Skigebiete: `data/ski-at.json` (229 Gebiete, OpenSkiMap/OpenStreetMap, ODbL; Lawinenregionen eaws-regions, CC0), erzeugt mit `tools/build-ski.mjs`. Die Regionen ändern sich gelegentlich
   zum Saisonbeginn, dann neu erzeugen. Manche Gebiete sind nur als Punkt erfasst, dort gilt ein Umkreis nach Pistenlänge.
-- Umgebung (`js/around.js`, `js/around-view.js`): eine Open-Meteo-Abfrage für alle Orte zusammen, aber jeder Ort zählt als eigener Abruf (höchstens 25 / 37 / 49). Deshalb nur laden, wenn die Seite
+- Umgebung (`js/around.js`, `js/around-view.js`): eine Open-Meteo-Abfrage für alle Orte zusammen, aber jeder Ort zählt als eigener Abruf (höchstens 15 bis 31, vorher waren es dem Nutzer zu viele Punkte). Deshalb nur laden, wenn die Seite
   offen ist, 3 Stunden behalten und die Zahl der Orte nicht erhöhen. Die Bewertung (`score`) ist eine Faustregel der App: Sonnenanteil und Trockenheit, Abzug für Kälte, Hitze, Sturm; mit Gewitter
   nie „schön“. Es zählen die Stunden von 7 bis 20 Uhr, heute nur die übrigen, ab 18 Uhr beginnt die Auswahl mit morgen. Läuft immer über Open-Meteo, auch wenn sonst der DWD gewählt ist.
-- Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
+- Standort auf der Umgebungskarte (`findMe`, `locate`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
+  Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
+- Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
   Am 30.12.2026 nur mit nachgestellten Antworten geprüft (Tageslimit erschöpft), das Format steht im Quelltext von Open-Meteo.
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
 - Breite im Browsertest gegen die echte Breite prüfen, `innerWidth` wächst mobil beim Überlaufen mit.
-- Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright), mit einem Teil des Testnamens dahinter laufen nur diese.
+- Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright), mit einem Teil des Testnamens dahinter laufen nur diese, mit `TEIL=1` bis `3` davor je ein Drittel (alle drei gleichzeitig: rund 30 Sekunden).

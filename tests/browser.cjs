@@ -446,7 +446,7 @@ const tests = {
     const p = await open(b, url, { place: { ...KASSEL, region: 'Hessen, Deutschland' }, mocks: { around, town: (u) => ({ json: { id: 1, name: 'Testort', latitude: 51.4, longitude: 8.1, elevation: 300, timezone: 'Europe/Berlin', country: 'Deutschland', admin1: 'Nordrhein-Westfalen', admin2: 'Kreis' } }) } });
     await p.sees('.now', '°'); assert.equal(n, 0, 'lädt erst, wenn die Seite offen ist');
     await p.click('[data-nav=around]'); await p.sees('.around-answer', 'Heute ab 15 Uhr im Umkreis von 150 km'); assert.equal(n, 1);
-    const count = new URL(urls[0]).searchParams.get('latitude').split(',').length; assert.ok(count > 25 && count <= 37, String(count));
+    const count = new URL(urls[0]).searchParams.get('latitude').split(',').length; assert.ok(count > 15 && count <= 21, String(count));
     await p.sees('.around-answer', 'westlich'); await p.sees('.around-answer', 'Bei dir:'); // im Westen ist es schön
     assert.equal(await p.locator('.day-chips button').count(), 7); assert.ok(await p.locator('.spot').count() >= 5); assert.equal(await p.locator('.spot').count() + await p.locator('.spot-dot').count(), count);
     const ranks = await p.locator('.a-rank').allInnerTexts(); assert.ok(ranks.length === 10 || ranks.length === 11); assert.match(await p.text('.around-list'), /hier/, 'der eigene Ort steht immer in der Liste');
@@ -463,6 +463,36 @@ const tests = {
     await p.locator('.around-list button').first().click(); await p.click('[data-do=open]'); await p.sees('#top', 'Testort'); await p.sees('.now', '°');
     assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['wetter-app:places']).map((x) => [x.name, x.state ?? null])), [['Kassel', null], ['Testort', 'Nordrhein-Westfalen']]);
     await p.done();
+  },
+
+  async 'Umgebung: eigener Standort, Umkreis bis 500 km, Vollbild, daneben tippen'(b, url) {
+    let n = 0; const files = [];
+    const p = await open(b, url, { hash: '#/umgebung', context: { geolocation: { latitude: 51.9612, longitude: 9.4797 }, permissions: ['geolocation'] }, mocks: { around: (u) => { n++; return H.around(NOW, u); } } });
+    p.on('request', (r) => { const f = /data\/towns\/(.+)\.json/.exec(r.url()); if (f) files.push(f[1]); });
+    await p.sees('.around-answer', '150 km');
+    // Zugriff ist erlaubt: Standort ohne Tippen, der gewählte Ort bleibt
+    await p.waitForSelector('.pin.is-me'); assert.deepEqual(await p.locator('#view-around .pin').allInnerTexts(), ['Kassel', 'Du']); assert.ok(await p.locator('.spot-info').isHidden());
+    const [ks, me] = await Promise.all([0, 1].map((i) => p.locator('#view-around .pin').nth(i).boundingBox())); assert.ok(me.y < ks.y - 20 && Math.abs(me.x - ks.x) < 2, 'liegt nördlich');
+    assert.doesNotMatch(await p.evaluate(() => JSON.stringify(localStorage)), /51\.961/, 'der Standort wird nicht gespeichert');
+    // Größerer Umkreis
+    await p.click('[data-scope=wide]'); await p.sees('.around-answer', '500 km'); assert.equal(n, 2); assert.ok(files.length > 3 && files.every((f) => f.startsWith('g')), 'grobe Listen'); await p.click('[data-scope=far]'); await p.sees('.around-answer', '300 km'); assert.equal(n, 3);
+    // Vollbild: füllt den Bildschirm, Tage und Umkreis bleiben bedienbar, Zurück und Esc schließen
+    const size = () => p.locator('.around-box').boundingBox(); const small = await size();
+    await p.click('[data-tool=full]'); await p.waitForSelector('.is-full'); const big = await size(); const vp = p.viewportSize(); assert.ok(big.height > vp.height * 0.8 && big.width === vp.width && big.height > small.height * 1.4, JSON.stringify(big));
+    await p.locator('.day-chips button').nth(1).click(); assert.equal(await p.locator('.day-chips button').nth(1).getAttribute('aria-pressed'), 'true');
+    await p.click('[data-scope=region]'); await p.sees('.around-answer', '150 km'); assert.equal(n, 3);
+    await p.goBack(); await p.waitForSelector('body:not(.is-full)'); assert.equal((await size()).height, small.height); assert.equal(await p.locator('[data-nav=around]').getAttribute('aria-current'), 'page');
+    await p.click('[data-tool=full]'); await p.waitForSelector('.is-full'); await p.keyboard.press('Escape'); await p.waitForSelector('body:not(.is-full)');
+    await p.click('[data-tool=full]'); await p.waitForSelector('.is-full'); await p.reload(); await p.sees('.around-answer', '150 km'); assert.equal(n, 3); await p.click('[data-tool=full]'); await p.waitForSelector('body:not(.is-full)'); assert.equal(await p.evaluate(() => location.hash), '#/umgebung');
+    // Daneben getippt zählt noch, weit weg schließt die Leiste
+    const dot = await p.evaluate(() => { const all = [...document.querySelectorAll('.spot, .spot-dot')].map((e) => e.getBoundingClientRect()).map((r) => [r.x + r.width / 2, r.y + r.height / 2]); const box = document.querySelector('.around-box').getBoundingClientRect(); for (const [x, y] of all) for (const [dx, dy] of [[0, 28], [0, -28], [36, 0], [-36, 0]]) { const [X, Y] = [x + dx, y + dy]; if (Y > box.y + 120 && Y < box.bottom - 40 && X > 70 && X < box.right - 70 && document.elementFromPoint(X, Y)?.closest('.map') && !document.elementFromPoint(X, Y).closest('.leaflet-marker-icon, .leaflet-control')) return [X, Y]; } return null; });
+    assert.ok(dot); await p.mouse.click(...dot); await p.waitForSelector('.spot-info:not([hidden])');
+    // Knopf: eigener Standort, dann Umgebung von dort
+    await p.click('[data-tool=me]'); await p.sees('.spot-info', 'Dein Standort'); await p.sees('.spot-info', '72 km nördlich von Kassel'); await p.click('[data-do=here]'); await p.sees('#top', '◎'); await p.sees('.around-answer', '150 km'); assert.equal(n, 4);
+    assert.deepEqual(await p.locator('#view-around .pin').allInnerTexts(), ['Du']); assert.equal(await p.evaluate(() => location.hash), '#/umgebung');
+    await p.done();
+    // Nicht erlaubt: nichts ungefragt, beim Tippen eine klare Meldung
+    const no = await open(b, url, { hash: '#/umgebung' }); await no.sees('.around-answer', '150 km'); assert.equal(await no.locator('.pin.is-me').count(), 0); assert.equal(await no.locator('.sr.toast').count(), 0); await no.click('[data-tool=me]'); await no.sees('.sr.toast', 'nicht erlaubt'); await no.done();
   },
 
   async 'Umgebung: Ausfall, wenige Orte, Ort ohne Ortssuche'(b, url) {
@@ -584,7 +614,7 @@ const tests = {
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/umgebung', '#/sonne', '#/gezeiten', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/umgebung', '#/umgebung/karte', '#/sonne', '#/gezeiten', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
         assert.ok(wide <= width, `${width}px ${h}: ${wide}`);
@@ -616,7 +646,7 @@ const tests = {
     const p = await open(b, url, { place: null });
     for (const [pattern, ms] of [['**/sources**', 700], ['**/alerts**', 400]]) await p.route(pattern, async (r) => { await new Promise((f) => setTimeout(f, ms)); await r.fallback(); });
     await p.evaluate((k) => { localStorage.setItem('wetter-app:places', JSON.stringify([k])); localStorage.setItem('wetter-app:active', JSON.stringify(k.id)); }, KASSEL);
-    await p.goto(`${url}?langsam`); await p.waitForSelector('.days'); const top = async () => Math.round((await p.locator('.days').first().boundingBox()).y);
+    await p.goto(`${url}?langsam`); await p.waitForSelector('.days'); const top = async () => p.evaluate(() => Math.round(document.querySelector('.days').getBoundingClientRect().y)); // in einem Schritt, die Liste kann gerade neu entstehen
     const before = await top(); await p.sees('.allclear', 'geprüft gerade eben'); await p.sees('.source', 'Nächste DWD-Station');
     assert.equal(await top(), before);
     await p.done();
@@ -753,7 +783,7 @@ const tests = {
     await p.fill('#q', 'Nizza'); await p.click('#results button'); await p.click('[data-nav=places]');
     await p.waitForSelector('.chips'); assert.deepEqual(await names(), ['◎ Hier', 'Lyon', 'Nizza']);
     p.on('dialog', (d) => d.accept()); await p.click('.del[data-id=l]'); await p.click('.del[data-id=g9]');
-    assert.deepEqual(await names(), ['◎ Hier', 'Fulda', 'Kassel', 'Bitburg', 'Palma'], 'leere Vorauswahl entfällt');
+    assert.deepEqual((await names()).map((n) => n.replace(/^◎.*/, '◎')), ['◎', 'Fulda', 'Kassel', 'Bitburg', 'Palma'], 'leere Vorauswahl entfällt'); // der Name zum Standort kann inzwischen da sein
     await p.done();
   },
 
@@ -813,7 +843,7 @@ const tests = {
   const srv = await H.serve();
   const browser = await chromium.launch();
   let bad = 0;
-  const list = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? '')); // Teil eines Namens angeben, um nur diese Tests zu starten
+  const list = Object.entries(tests).filter(([name], i) => name.includes(process.argv[2] ?? '') && (!process.env.TEIL || i % 3 === Number(process.env.TEIL) - 1)); // Teil eines Namens angeben, um nur diese Tests zu starten. TEIL=1 bis 3 startet je ein Drittel
   const worker = async () => { for (let t; (t = list.shift());) { try { await t[1](browser, srv.url); console.log('ok  ', t[0]); } catch (e) { bad++; console.log('FEHLER', t[0], '\n', e.message); } } };
   await Promise.all([worker(), worker(), worker(), worker()]);
   await browser.close(); srv.close();

@@ -408,7 +408,7 @@ function route() {
   if (s) return { view: 'ski', day: s[1] };
   if (h === '#/radar') return { view: 'radar' };
   if (h === '#/wind') return { view: 'wind' };
-  if (h === '#/umgebung') return { view: 'around' };
+  if (h === '#/umgebung' || h === '#/umgebung/karte') return { view: 'around', full: h.endsWith('karte') };
   return { view: 'home' };
 }
 let depth = 0; // Schritte innerhalb der App, sonst würde "Zurück" die App verlassen
@@ -418,6 +418,9 @@ let lastRoute = null;
 function go(hash, replace = false) {
   if (replace) { history.replaceState(history.state, '', hash); onRoute(); } else location.hash = hash;
 }
+/** Vollbild ist ein eigener Schritt, damit auch die Zurück-Geste es schließt */
+function closeFull() { if (depth > 0) history.back(); else go('#/umgebung', true); }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && route().full) closeFull(); });
 function goBack() { if (depth > 0) history.back(); else go('#/', true); }
 
 window.addEventListener('hashchange', () => {
@@ -464,6 +467,8 @@ function render() {
   }
   $('nav').hidden = !p;
   document.body.classList.toggle('is-map', r.view === 'radar' || r.view === 'wind');
+  document.body.classList.toggle('is-full', Boolean(r.full));
+  for (const id of ['top', 'nav']) $(id).inert = Boolean(r.full);
   renderTop(r, p);
   const busy = Date.now() - picking < 30000;
   if (r.view === 'home' && !busy) renderHome(p);
@@ -477,8 +482,9 @@ function render() {
     radarView.update(p, radar.get(p), tzOf(p), !hasDwdRadar(p));
   }
   if (r.view === 'around') {
-    aroundView ??= new AroundView($('view-around'), { onScope: () => { render(); refresh(); }, onRetry: () => around[aroundView.scope].load(active(), true), onOpen: openTown });
-    aroundView.update(p, around[aroundView.scope].get(p), tzOf(p));
+    aroundView ??= new AroundView($('view-around'), { onScope: () => { render(); refresh(); }, onRetry: () => around[aroundView.scope].load(active(), true), onOpen: openTown,
+      onFull: (on) => (on ? go('#/umgebung/karte') : closeFull()), locate, onMe: (me) => { setGps(me); render(); refresh(); } });
+    aroundView.update(p, around[aroundView.scope].get(p), tzOf(p), r.full);
   }
   if (r.view === 'wind') {
     windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(windArea(active()), true) });
@@ -856,6 +862,14 @@ const gpsError = (e) => ({
   3: 'Die Standortbestimmung hat zu lange gedauert. Bitte erneut versuchen.',
 }[e.code] ?? e.message);
 
+/** Standort nur zum Anzeigen auf der Karte, ohne ihn zu speichern. Ungefragt nur, wenn der Zugriff schon erlaubt ist */
+async function locate(asked) {
+  try {
+    if (!asked && (await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return null;
+    return rough((await position()).coords);
+  } catch (e) { if (asked) toast(gpsError(e)); return null; }
+}
+
 async function useGps() {
   gpsBusy = true;
   gpsMessage = '';
@@ -872,8 +886,13 @@ async function updateGps(asked) {
   const { coords } = await position();
   // Das kann Sekunden dauern. Wurde inzwischen ein anderer Ort gewählt oder "Mein Standort" gelöscht, bleibt es dabei.
   if (!asked && active()?.id !== 'gps') return;
-  const lat = Number(coords.latitude.toFixed(3)); // rund 100 m genau reicht und schont die Privatsphäre
-  const lon = Number(coords.longitude.toFixed(3));
+  setGps(rough(coords));
+}
+
+/** Rund 100 m genau reicht und schont die Privatsphäre */
+const rough = ({ latitude, longitude }) => ({ lat: Number(latitude.toFixed(3)), lon: Number(longitude.toFixed(3)) });
+
+function setGps({ lat, lon }) {
   const old = places.find((p) => p.id === 'gps');
   const moved = !old || Math.abs(old.lat - lat) > 0.005 || Math.abs(old.lon - lon) > 0.005;
   selectPlace(moved ? { id: 'gps', name: 'Mein Standort', region: '', lat, lon, at: nowSec() } : { ...old, at: nowSec() });

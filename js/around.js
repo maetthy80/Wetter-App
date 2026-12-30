@@ -1,5 +1,5 @@
 // Wetter in der Umgebung: gut verteilte Orte im Umkreis oder im ganzen Land, Vorhersage von Open-Meteo, Bewertung je Tag.
-// Jeder Ort zählt beim Dienst als eigener Abruf (10.000 am Tag), deshalb wenige Orte und höchstens alle zwei Stunden laden.
+// Jeder Ort zählt beim Dienst als eigener Abruf (10.000 am Tag), deshalb wenige Orte und höchstens alle drei Stunden laden.
 import { dayCode, inDaytime, parseForecast } from './forecast.js';
 import { dayKey } from './time.js';
 import { TOWN_TILES } from './town-tiles.js';
@@ -7,10 +7,13 @@ import { TOWN_TILES } from './town-tiles.js';
 const RAD = Math.PI / 180;
 /** Auswahl des Gebiets: Umkreis in km und höchste Zahl der Orte */
 export const SCOPES = {
-  near: { name: '50 km', text: 'im Umkreis von 50 km', km: 50, max: 24 },
-  region: { name: '150 km', text: 'im Umkreis von 150 km', km: 150, max: 36 },
-  land: { name: 'Land', text: 'im ganzen Land', km: null, max: 48 },
+  near: { name: '50', text: 'im Umkreis von 50 km', km: 50, max: 14 },
+  region: { name: '150', text: 'im Umkreis von 150 km', km: 150, max: 20 },
+  far: { name: '300', text: 'im Umkreis von 300 km', km: 300, max: 24 },
+  wide: { name: '500 km', text: 'im Umkreis von 500 km', km: 500, max: 26 },
+  land: { name: 'Land', text: 'im ganzen Land', km: null, max: 30 },
 };
+const COARSE_FROM = 300; // km
 const DAYS = 7;
 const LEAST_HOURS = 3; // so viele Stunden müssen vom Tag noch übrig sein
 
@@ -55,7 +58,9 @@ const toTown = ([id, name, cc, lat, lon]) => ({ id, name, cc, lat, lon });
 export async function pickTowns(place, scope, load) {
   const { km, max } = SCOPES[scope];
   const own = { id: null, name: place.name, lat: place.lat, lon: place.lon, own: true };
-  const around = (await Promise.all(townTiles(place, km ?? 150).map(load))).flat().map(toTown);
+  // Ab 300 km reichen die groben Listen (Vorsilbe g), sonst wären es in Mitteleuropa bis zu 1 MB
+  const files = townTiles(place, km ?? 150).map((f) => (km >= COARSE_FROM ? `g${f}` : f));
+  const around = (await Promise.all(files.map(load))).flat().sort((a, b) => b[5] - a[5]).map(toTown);
   let list = around.filter((t) => distanceKm(own, t) <= km);
   if (km === null) {
     // Das Land steht am nächsten Ort der Liste: So geht es auch beim eigenen Standort

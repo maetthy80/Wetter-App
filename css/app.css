@@ -320,7 +320,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .day-chips { flex-wrap: nowrap; overflow-x: auto; margin: .25rem -.75rem .5rem; padding: .25rem .75rem; scrollbar-width: none; }
 .day-chips::-webkit-scrollbar { display: none; }
 .day-chips button { flex: none; line-height: 1.2; } .day-chips small { display: block; font-size: .75rem; }
-.around-box { position: relative; display: flex; height: 44vh; height: 44dvh; min-height: 17rem; padding: 0; overflow: hidden; }
+.around-box { position: relative; display: flex; height: 50vh; height: 50dvh; min-height: 19rem; padding: 0; overflow: hidden; }
 .around-legend { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .4rem .25rem; } .around-legend i { margin-right: .3rem; }
 .around-legend i, .around-list i { display: inline-block; flex: none; width: .75rem; height: .75rem; border-radius: 50%; background: var(--spot); }
 .lv2 { --spot: #1f9d55; } .lv1 { --spot: #e5a100; } .lv0 { --spot: #c9372c; }
@@ -331,7 +331,18 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .spot-info { position: absolute; z-index: 1; inset: auto .5rem .5rem; display: flex; flex-wrap: wrap; gap: .1rem .5rem; padding: .7rem .8rem; border-radius: .9rem; background: var(--card); box-shadow: 0 2px 12px #0006; }
 .spot-info div { flex: 1; min-width: 0; line-height: 1.35; } .spot-info span { display: block; font-size: .9rem; } .spot-info small { color: var(--muted); margin-left: .5rem; }
 .spot-info .round { flex: none; width: 2.75rem; height: 2.75rem; margin: -.3rem -.4rem 0 0; box-shadow: none; } .spot-info .btn { min-height: 2.75rem; margin: .5rem 0 0; }
-.around-box .map-switch button { padding: 0 .8rem; }
+.around-box .map-switch { left: .6rem; } .around-box .map-switch button { flex: 1 1 auto; padding: 0 .3rem; }
+.around-box .leaflet-top { top: 3.6rem; }
+.map-tools { position: absolute; z-index: 1; top: 4.225rem; right: .6rem; display: grid; gap: .5rem; }
+.map-tools button { display: grid; place-items: center; width: 2.85rem; height: 2.85rem; padding: 0; border: 0; border-radius: .75rem; background: var(--card); color: var(--text); box-shadow: 0 1px 4px #0006; }
+.map-tools svg { width: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .map-tools .is-busy { opacity: .5; }
+.pin span { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .4rem; border-radius: .5rem; background: #e0115f; color: #fff; font-size: .8rem; font-weight: 700; line-height: 1.35; }
+.pin.is-me, .pin.is-me span { background: #1565d8; }
+.pin.at-left span, .pin.at-right span { top: 50%; left: auto; right: calc(100% + 4px); transform: translateY(-50%); } .pin.at-right span { right: auto; left: calc(100% + 4px); }
+.is-full { overflow: hidden; }
+.is-full .around-stage { position: fixed; z-index: 1300; inset: 0; display: flex; flex-direction: column; background: var(--bg); padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.is-full .around-stage > * { flex: none; margin-left: .75rem; margin-right: .75rem; } .is-full .day-chips { margin-left: 0; margin-right: 0; }
+.is-full .around-stage .around-box { flex: 1; height: auto; min-height: 0; margin: 0; border-radius: 0; }
 #around-best h2 { font-size: 1.2rem; } #around-best select { min-height: 2.75rem; max-width: 100%; padding: 0 .4rem; font: inherit; color: var(--accent); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
 .around-answer { padding: .8rem 1rem; margin-bottom: .75rem; }
 .around-list { margin: 0; padding: 0; list-style: none; } .around-list button { display: flex; align-items: center; gap: .6rem; padding: .5rem .8rem; }
