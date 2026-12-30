@@ -1,6 +1,6 @@
 # Wetter
 
-Werbefreie Wetter-App fürs Handy: Stundenvorhersage, Regenradar, Windkarte, Sonne und Mond, Gezeiten, Skiwetter für Österreich sowie amtliche DWD-Warnungen.
+Werbefreie Wetter-App fürs Handy: Stundenvorhersage, Regenradar, Windkarte, Sonne und Mond, Gezeiten, Skiwetter für Österreich, Wetter der Umgebung mit „Wo ist es am schönsten?“ sowie amtliche DWD-Warnungen.
 Ohne Server, ohne Konto, ohne Tracking. Orte werden nur auf dem Gerät gespeichert.
 
 ## GitHub Pages einschalten
@@ -22,6 +22,7 @@ Gezeiten: gerechnet mit [Neaps](https://github.com/openwatersio/neaps) (MIT, sie
 (Hart-Davis, Dettmering, Seitz 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket (CC BY 4.0), Canadian Hydrographic Service ·
 Skiwetter bei Ausfall von Open-Meteo: [MET Norway](https://www.met.no/en) (CC BY 4.0) und Deutscher Wetterdienst ·
 Lawinenstufen: Lawinenwarndienste der österreichischen Bundesländer über [avalanche.report](https://avalanche.report/) (CC BY 4.0, gekürzt) ·
+Orte der Umgebungskarte: [GeoNames](https://www.geonames.org/) (CC BY 4.0, Auswahl), deutsche Namen von Natural Earth ·
 Skigebiete: [OpenSkiMap](https://openskimap.org/) aus OpenStreetMap (ODbL, `data/ski-at.json` steht unter derselben Lizenz) ·
 Karte: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ·
 Kartenbibliothek: Leaflet (BSD-2, siehe `vendor/leaflet/LICENSE`)

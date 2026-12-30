@@ -103,8 +103,9 @@ export function dayCode(hours) {
 
 /** Das Symbol in der Übersicht gilt für 7 bis 20 Uhr (Wunsch vom 29.12.2026): Regen in der Nacht soll keinen sonnigen Tag verdecken */
 const AWAKE = [7, 20];
+export const inDaytime = (h, tz) => { const n = Number(time(h.t, tz).slice(0, 2)); return n >= AWAKE[0] && n < AWAKE[1]; };
 function daySymbol(hours, tz) {
-  const inDay = (h) => { const n = Number(time(h.t, tz).slice(0, 2)); return n >= AWAKE[0] && n < AWAKE[1]; };
+  const inDay = (h) => inDaytime(h, tz);
   const awake = hours.filter(inDay);
   const code = dayCode(awake.length ? awake : hours);
   return { code, wetNight: awake.length > 0 && code !== null && code < 51 && wetSum(hours.filter((h) => !inDay(h))) >= ENOUGH };

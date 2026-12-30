@@ -30,3 +30,6 @@ export function groupPlaces(places, filter) {
   }
   return { gps: places.find((p) => p.id === 'gps') ?? null, countries, states, country, state, groups };
 }
+
+/** Deutscher Name zum Länderkürzel, z. B. AU */
+export const regionName = (cc) => { try { return new Intl.DisplayNames('de', { type: 'region' }).of(cc) ?? ''; } catch { return ''; } };

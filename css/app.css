@@ -316,6 +316,28 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .list [aria-current] strong::after { content: " ✓"; }
 .list .del { flex: none; width: 3.25rem; padding: 0; text-align: center; color: var(--muted); }
 
+/* Umgebung */
+.day-chips { flex-wrap: nowrap; overflow-x: auto; margin: .25rem -.75rem .5rem; padding: .25rem .75rem; scrollbar-width: none; }
+.day-chips::-webkit-scrollbar { display: none; }
+.day-chips button { flex: none; line-height: 1.2; } .day-chips small { display: block; font-size: .75rem; }
+.around-box { position: relative; display: flex; height: 44vh; height: 44dvh; min-height: 17rem; padding: 0; overflow: hidden; }
+.around-legend { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .4rem .25rem; } .around-legend i { margin-right: .3rem; }
+.around-legend i, .around-list i { display: inline-block; flex: none; width: .75rem; height: .75rem; border-radius: 50%; background: var(--spot); }
+.lv2 { --spot: #1f9d55; } .lv1 { --spot: #e5a100; } .lv0 { --spot: #c9372c; }
+.spot { display: flex; align-items: center; justify-content: center; gap: .1rem; border: 2.500px solid var(--spot); border-radius: 1.2rem; background: var(--card); color: var(--text); box-shadow: 0 1px 4px #0006; font-variant-numeric: tabular-nums; }
+.spot .wx { width: 1.6rem; height: 1.6rem; margin: 0; } .spot b { font-size: .85rem; }
+.spot-dot { display: flex; align-items: center; justify-content: center; } .spot-dot i { width: .9rem; height: .9rem; border-radius: 50%; background: var(--spot); border: 2px solid var(--card); box-shadow: 0 1px 3px #0008; }
+.spot.is-on { outline: 3px solid var(--accent); outline-offset: 1px; }
+.spot-info { position: absolute; z-index: 1; inset: auto .5rem .5rem; display: flex; flex-wrap: wrap; gap: .1rem .5rem; padding: .7rem .8rem; border-radius: .9rem; background: var(--card); box-shadow: 0 2px 12px #0006; }
+.spot-info div { flex: 1; min-width: 0; line-height: 1.35; } .spot-info span { display: block; font-size: .9rem; } .spot-info small { color: var(--muted); margin-left: .5rem; }
+.spot-info .round { flex: none; width: 2.75rem; height: 2.75rem; margin: -.3rem -.4rem 0 0; box-shadow: none; } .spot-info .btn { min-height: 2.75rem; margin: .5rem 0 0; }
+.around-box .map-switch button { padding: 0 .8rem; }
+#around-best h2 { font-size: 1.2rem; } #around-best select { min-height: 2.75rem; max-width: 100%; padding: 0 .4rem; font: inherit; color: var(--accent); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+.around-answer { padding: .8rem 1rem; margin-bottom: .75rem; }
+.around-list { margin: 0; padding: 0; list-style: none; } .around-list button { display: flex; align-items: center; gap: .6rem; padding: .5rem .8rem; }
+.around-list .wx { flex: none; margin: 0; } .around-list b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.a-rank { flex: none; width: 1.4rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; } .a-name { flex: 1; min-width: 0; }
+
 /* Karten: Radar und Wind */
 .is-map main { max-width: none; padding: 0; }
 .is-map #top { max-width: none; }

@@ -3,7 +3,7 @@ import { COMPARED, LEVEL_TEXT, accuracyUrl, dayAccuracy, parseAccuracy, rangeAt 
 import { chartHtml, hourAtX } from './day-chart.js';
 import { DAYS_SHOWN, MODELS, buildDays, currentWeather, dayParts, forecastUrl, hourAt, hourlyDays, parseForecast } from './forecast.js';
 import { dwdUrl, parseDwd, pickStation, stationsUrl } from './dwd.js';
-import { groupPlaces, placeArea } from './places.js';
+import { groupPlaces, placeArea, regionName } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
 import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.js';
 import { RadarView } from './radar-view.js';
@@ -20,6 +20,8 @@ import { avalancheHtml, skiAreasHtml, skiBackupHtml, skiDayHtml, skiForm, skiHom
 import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { GERMANY, parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
+import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './around.js';
+import { AroundView } from './around-view.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -85,6 +87,9 @@ const skiAlt = new Service({ name: 'skialt', fetch: (p, now) => fetchBackup(p, n
 const avalanche = new Service({ name: 'avalanche', fetch: (p, now) => fetchAvalanche(p, now, getJson), parse: parseAvalanche, maxAge: 60 * 60, onChange, keyOf: avKey });
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const met = new Service({ name: 'met', url: async (p) => metForecastUrl(p, await findElevation(p)), parse: (json, p) => parseMet(json, p, tzOf(p)), maxAge: 60 * 60, onChange });
+// Umgebung: Orte aus data/towns/, dazu eine Abfrage für alle zusammen. Gespeichert wird nur die Kurzfassung je Tag
+const around = Object.fromEntries(Object.keys(SCOPES).map((scope) => [scope, new Service({ name: `around-${scope}`, maxAge: 3 * 3600, keepOnlyLatest: true, onChange: () => render(), parse: parseAround,
+  fetch: async (p, now) => { const pick = await pickTowns(p, scope, (f) => getJson(`./data/towns/${f}.json`)); return shrinkAround(await getJson(aroundUrl(pick.towns)), pick, now); } })]));
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
   name: 'radar', url: (p, now) => (hasDwdRadar(p) ? radarUrl(p, now) : RAINVIEWER_INDEX), parse: (json, p) => (hasDwdRadar(p) ? parseRadar(json) : parseRainviewer(json, p)),
@@ -280,6 +285,7 @@ function refresh(force = false) {
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(windArea(p), force);
+  if (route().view === 'around' && aroundView) around[aroundView.scope].load(p, force);
   if (p.ski && ['home', 'ski'].includes(route().view)) {
     ski.load(p, force).then(() => { if (needsSkiBackup(p)) skiAlt.load(p, force); });
     if (statesOf(p.ski.regions).length) avalanche.load(p, force);
@@ -402,6 +408,7 @@ function route() {
   if (s) return { view: 'ski', day: s[1] };
   if (h === '#/radar') return { view: 'radar' };
   if (h === '#/wind') return { view: 'wind' };
+  if (h === '#/umgebung') return { view: 'around' };
   return { view: 'home' };
 }
 let depth = 0; // Schritte innerhalb der App, sonst würde "Zurück" die App verlassen
@@ -442,6 +449,7 @@ addEventListener('scroll', () => { if (lastRoute?.view === 'home') lastScroll = 
 // ---------- Darstellung ----------
 let radarView = null;
 let windView = null;
+let aroundView = null;
 const openAlerts = new Set();
 
 function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el.lastHtml = html; return true; } return false; }
@@ -449,9 +457,9 @@ function setHtml(el, html) { if (el.lastHtml !== html) { el.innerHTML = html; el
 function render() {
   const r = route();
   const p = active();
-  for (const v of ['home', 'day', 'radar', 'wind', 'sky', 'tide', 'ski', 'places']) $(`view-${v}`).hidden = v !== r.view;
+  for (const v of ['home', 'day', 'radar', 'wind', 'around', 'sky', 'tide', 'ski', 'places']) $(`view-${v}`).hidden = v !== r.view;
   for (const a of document.querySelectorAll('[data-nav]')) {
-    const on = a.dataset.nav === (['day', 'tide', 'ski'].includes(r.view) ? 'home' : r.view);
+    const on = a.dataset.nav === (['day', 'sky', 'tide', 'ski'].includes(r.view) ? 'home' : r.view);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   $('nav').hidden = !p;
@@ -468,6 +476,10 @@ function render() {
     radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
     radarView.update(p, radar.get(p), tzOf(p), !hasDwdRadar(p));
   }
+  if (r.view === 'around') {
+    aroundView ??= new AroundView($('view-around'), { onScope: () => { render(); refresh(); }, onRetry: () => around[aroundView.scope].load(active(), true), onOpen: openTown });
+    aroundView.update(p, around[aroundView.scope].get(p), tzOf(p));
+  }
   if (r.view === 'wind') {
     windView ??= new WindView($('view-wind'), { onRetry: () => wind.load(windArea(active()), true) });
     windView.update(p, wind.get(windArea(p)), tzOf(p), shown(p).e?.data?.hours);
@@ -479,7 +491,7 @@ function renderTop(r, p) {
   if (r.view === 'places') html = '<h1>Orte</h1>';
   else {
     const title = `<h1><a href="#/orte" class="place"><span class="name">${p.id === 'gps' ? '<span class="gps" aria-label="Mein Standort">◎</span> ' : ''}${esc(p.name)}</span><span aria-hidden="true" class="chev">▾</span></a></h1>`;
-    html = (['day', 'tide', 'ski'].includes(r.view) || (r.view === 'sky' && r.day) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
+    html = (['day', 'sky', 'tide', 'ski'].includes(r.view) ? '<button type="button" class="back" data-act="back" aria-label="Zurück">‹</button>' : '') + title;
     if (r.view !== 'home') html += alertBadge(p);
   }
   setHtml($('top'), html);
@@ -550,6 +562,7 @@ const SOURCES = `<footer class="sources">
   <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), Deutscher Wetterdienst über Bright Sky (Symbole abgeleitet) oder <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0, umgerechnet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
   <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
+  <p>Orte der Umgebungskarte: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0, Auswahl), deutsche Namen von Natural Earth</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Gezeiten: auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>
   <p>Skiwetter bei Ausfall von Open-Meteo: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0) und Deutscher Wetterdienst</p>
@@ -792,6 +805,29 @@ function savedHtml() {
   return html;
 }
 
+const isFound = (r) => Number.isFinite(r?.latitude) && Number.isFinite(r?.longitude);
+/** Treffer der Ortssuche als Ort der App */
+const toPlace = (r) => ({ id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone, elev: r.elevation, country: r.country ?? '', state: r.admin1 ?? '',
+  region: [...new Set([r.admin3, r.admin2, r.admin1, r.country].filter((x) => x && x !== r.name))].slice(-3).join(', ') });
+
+function addPlace(place) {
+  selectPlace(place);
+  // Ein neuer Ort darf nicht hinter der Vorauswahl verschwinden
+  if (placeFilter.country) setPlaceFilter({ country: placeArea(place).country });
+}
+
+/** Ort aus der Umgebungskarte speichern und öffnen. Region und Höhe weiß die Ortssuche, notfalls geht es ohne */
+async function openTown(t) {
+  let place = places.find((p) => p.id === `g${t.id}`);
+  if (!place) {
+    const found = await getJson(`https://geocoding-api.open-meteo.com/v1/get?${new URLSearchParams({ id: t.id, language: 'de' })}`).catch(() => null);
+    const country = regionName(t.cc);
+    place = isFound(found) ? toPlace({ ...found, id: t.id }) : { id: `g${t.id}`, name: t.name, lat: t.lat, lon: t.lon, tz: t.tz, country, state: '', region: country };
+  }
+  addPlace(place);
+  go('#/'); onRoute();
+}
+
 async function runSearch() {
   const q = search.text.trim();
   const seq = ++search.seq;
@@ -799,10 +835,7 @@ async function runSearch() {
   try {
     const json = await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 10, language: 'de', format: 'json' })}`);
     if (seq !== search.seq) return; // inzwischen wurde weitergetippt
-    search.results = (json.results ?? []).filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)).map((r) => ({
-      id: `g${r.id}`, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone, elev: r.elevation, country: r.country ?? '', state: r.admin1 ?? '',
-      region: [...new Set([r.admin3, r.admin2, r.admin1, r.country].filter((x) => x && x !== r.name))].slice(-3).join(', '),
-    }));
+    search.results = (json.results ?? []).filter(isFound).map(toPlace);
     search.message = search.results.length ? '' : `Kein Ort zu „${q}“ gefunden.`;
     if (!search.results.length) search.results = null;
   } catch (e) {
@@ -884,9 +917,7 @@ document.addEventListener('click', (ev) => {
   if (act === 'gps') useGps();
   if (act === 'add') {
     const place = search.results[Number(el.dataset.i)];
-    selectPlace(place);
-    // Ein neuer Ort darf nicht hinter der Vorauswahl verschwinden
-    if (placeFilter.country) setPlaceFilter({ country: placeArea(place).country });
+    addPlace(place);
     Object.assign(search, { text: '', results: null, message: '' });
     $('q').value = '';
     go('#/'); onRoute();

@@ -31,11 +31,13 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', around: (u) => H.around(page.t, u, place?.tz), town: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route('https://api.open-meteo.com/v1/elevation**', answer('elevation'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('latitude')?.includes(','), answer('wind'));
+  await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('hourly')?.includes('sunshine_duration') && u.searchParams.get('latitude').includes(','), answer('around'));
+  await page.route('https://geocoding-api.open-meteo.com/v1/get**', answer('town'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.has('elevation'), answer('ski'));
   await page.route('https://api.met.no/**', answer('met'));
@@ -258,16 +260,16 @@ const tests = {
     await p.sees('.sky', 'Abnehmender Mond'); // braucht keinen Dienst
     assert.match((await p.locator('.sky-times').first().innerText()).replace(/\s+/g, ' '), /Aufgang 08:2\d ↓ Untergang 16:1\d/); // Kassel am 25.12.
     assert.equal(await p.locator('.sky .sky-sun').count(), 1);
-    assert.equal(await p.locator('.day-head a').count(), 1, 'heute führt nur ein Pfeil weiter'); assert.equal(await p.locator('.back').count(), 0);
+    assert.equal(await p.locator('.day-head a').count(), 1, 'heute führt nur ein Pfeil weiter'); assert.equal(await p.locator('.back').count(), 1);
     await p.click('.day-head a'); await p.sees('#view-sky', 'Morgen, Samstag, 26. Dezember');
     assert.equal(await p.locator('.sky .sky-sun').count(), 0, 'kein aktueller Stand an anderen Tagen'); assert.ok(!(await p.text('.sky')).includes('Jetzt'));
-    await p.click('[data-nav=sky]'); await p.sees('#view-sky', 'Heute');
+    await p.evaluate(() => { location.hash = '#/sonne'; }); await p.sees('#view-sky', 'Heute');
     for (const bad of ['2026-13-99', '2020-01-01']) { await p.evaluate((x) => { location.hash = `#/sonne/${x}`; }, bad); await p.sees('#view-sky', 'Heute, Freitag'); }
     // Startseite: nur eine Zeile, die zur Seite führt. Tagesansicht: Link zum selben Tag und zurück
     p.m.forecast = () => ({ json: H.forecast(p.t) });
     await p.click('[data-nav=home]'); await p.click('[data-what=forecast]'); await p.sees('.now', 'Sonnenaufgang');
     assert.equal(await p.locator('#view-home .sky').count(), 0);
-    await p.click('.now-sky'); await p.waitForSelector('#view-sky:not([hidden])'); await p.sees('#view-sky', 'Heute, Freitag'); assert.equal(await p.getAttribute('[data-nav=sky]', 'aria-current'), 'page');
+    await p.click('.now-sky'); await p.waitForSelector('#view-sky:not([hidden])'); await p.sees('#view-sky', 'Heute, Freitag'); assert.equal(await p.getAttribute('[data-nav=home]', 'aria-current'), 'page'); assert.equal(await p.locator('[data-nav=sky]').count(), 0); await p.click('.back'); await p.sees('.now', 'Sonnenaufgang'); await p.click('.now-sky'); await p.sees('#view-sky', 'Heute, Freitag');
     await p.click('[data-nav=home]'); await p.locator('.days a').nth(2).click();
     assert.equal(await p.locator('#view-day .sky').count(), 0);
     await p.click('.day-sum a'); await p.waitForSelector('#view-sky:not([hidden])'); await p.sees('#view-sky', 'Sonntag, 27. Dezember');
@@ -438,6 +440,41 @@ const tests = {
     await p.locator('.days a').nth(near).click(); await p.sees('.parts', 'Vormittag'); assert.equal(await p.locator('.hour').count(), 0); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= 320); await p.done();
   },
 
+  async 'Umgebung: Karte, Rangliste, Tage, Gebiete, Ort öffnen'(b, url) {
+    let n = 0; let urls = [];
+    const around = (u) => { n++; urls.push(u); return H.around(NOW, u); };
+    const p = await open(b, url, { place: { ...KASSEL, region: 'Hessen, Deutschland' }, mocks: { around, town: (u) => ({ json: { id: 1, name: 'Testort', latitude: 51.4, longitude: 8.1, elevation: 300, timezone: 'Europe/Berlin', country: 'Deutschland', admin1: 'Nordrhein-Westfalen', admin2: 'Kreis' } }) } });
+    await p.sees('.now', '°'); assert.equal(n, 0, 'lädt erst, wenn die Seite offen ist');
+    await p.click('[data-nav=around]'); await p.sees('.around-answer', 'Heute ab 15 Uhr im Umkreis von 150 km'); assert.equal(n, 1);
+    const count = new URL(urls[0]).searchParams.get('latitude').split(',').length; assert.ok(count > 25 && count <= 37, String(count));
+    await p.sees('.around-answer', 'westlich'); await p.sees('.around-answer', 'Bei dir:'); // im Westen ist es schön
+    assert.equal(await p.locator('.day-chips button').count(), 7); assert.ok(await p.locator('.spot').count() >= 5); assert.equal(await p.locator('.spot').count() + await p.locator('.spot-dot').count(), count);
+    const ranks = await p.locator('.a-rank').allInnerTexts(); assert.ok(ranks.length === 10 || ranks.length === 11); assert.match(await p.text('.around-list'), /hier/, 'der eigene Ort steht immer in der Liste');
+    // Übermorgen ist es umgekehrt
+    await p.locator('.day-chips button').nth(3).click(); await p.sees('.around-answer', 'östlich'); assert.doesNotMatch(await p.text('.around-answer'), /ab \d+ Uhr/);
+    await p.selectOption('#around-wish', 'calm'); await p.sees('.around-answer', 'Böen'); await p.selectOption('#around-wish', 'nice'); assert.equal(n, 1, 'Tag und Frage wechseln ohne neuen Abruf');
+    // Gebiet wechseln lädt einmal nach, zurück kommt aus dem Speicher
+    await p.click('[data-scope=land]'); await p.sees('.around-answer', 'in Deutschland'); assert.equal(n, 2); await p.click('[data-scope=region]'); await p.sees('.around-answer', '150 km'); assert.equal(n, 2);
+    await p.reload(); await p.sees('.around-answer', '150 km'); assert.equal(n, 2, 'gespeichert, kein neuer Abruf');
+    // Ort antippen: Angaben in der Karte, auf der Karte wie in der Liste
+    await p.locator('.around-list button').first().click(); await p.sees('.spot-info', 'Speichern und Vorhersage öffnen'); assert.equal(await p.locator('.spot.is-on').count(), 1);
+    const [a, m] = await Promise.all(['.spot.is-on', '.spot-info'].map((s) => p.locator(s).boundingBox())); assert.ok(a.y + a.height <= m.y, 'die Leiste verdeckt den gewählten Ort nicht');
+    await p.click('[data-do=close]'); assert.ok(await p.locator('.spot-info').isHidden());
+    await p.locator('.around-list button').first().click(); await p.click('[data-do=open]'); await p.sees('#top', 'Testort'); await p.sees('.now', '°');
+    assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['wetter-app:places']).map((x) => [x.name, x.state ?? null])), [['Kassel', null], ['Testort', 'Nordrhein-Westfalen']]);
+    await p.done();
+  },
+
+  async 'Umgebung: Ausfall, wenige Orte, Ort ohne Ortssuche'(b, url) {
+    const p = await open(b, url, { hash: '#/umgebung', mocks: { around: () => ({ status: 429, json: { error: true } }) } });
+    await p.sees('#around-msg', 'nicht verfügbar'); await p.sees('#around-msg', 'Abfragelimit'); assert.ok(await p.locator('#around-best').isHidden());
+    p.m.around = (u) => H.around(p.t, u); await p.click('#around-msg button'); await p.sees('.around-answer', '150 km'); assert.equal((await p.text('#around-msg')).trim(), '');
+    p.m.around = () => 'offline'; await p.later(4 * 3600000); await p.reload(); await p.sees('#around-msg', 'letzten Stand (vor 4 Std.)'); await p.sees('.around-answer', 'Morgen'); // heute sind keine 3 Stunden mehr übrig
+    await p.locator('.around-list button').first().click(); await p.click('[data-do=open]'); await p.waitForSelector('#view-home:not([hidden])'); assert.equal(await p.evaluate(() => JSON.parse(localStorage['wetter-app:places'])[1].country), 'Deutschland');
+    await p.done();
+    const sea = await open(b, url, { place: { id: 's', name: 'Atlantik', region: '', lat: 30, lon: -40, tz: 'Etc/GMT+3' }, hash: '#/umgebung' }); await sea.sees('#around-msg', 'keine anderen Orte'); await sea.done();
+  },
+
   async 'Windkarte: Lage, Richtung, Zeitregler, Böen und Ausfall'(b, url) {
     let asked = 0;
     const p = await open(b, url, { hash: '#/wind', mocks: { wind: (u) => { asked++; return { json: H.wind(NOW, u) }; } } });
@@ -547,7 +584,7 @@ const tests = {
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/sonne', '#/gezeiten', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/umgebung', '#/sonne', '#/gezeiten', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
         assert.ok(wide <= width, `${width}px ${h}: ${wide}`);

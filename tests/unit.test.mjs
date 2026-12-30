@@ -11,6 +11,7 @@ import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '.
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
+import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
 import { metCode, metForecastUrl, parseMet } from '../js/met.js';
 import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
 import H from './browser-helpers.cjs';
@@ -674,4 +675,32 @@ test('MET Norway: Stunden, grobe Schritte, Höchstwert, Symbole', () => {
   assert.deepEqual([Math.max(...h.map((x) => x.temp)), Math.min(...h.map((x) => x.temp)), h[0].mm, h[0].coarse], [18, 3, 1, true]);
   assert.deepEqual(['clearsky_day', 'fair_night', 'partlycloudy_day', 'cloudy', 'fog', 'lightrain', 'heavyrainshowers_day', 'sleet', 'lightsnow', 'lightssnowshowersandthunder_day', 'lightssleetshowers_night', 'unbekannt', undefined].map(metCode), [0, 1, 2, 3, 45, 61, 82, 68, 71, 95, 68, null, null]);
   assert.throws(() => parseMet({}, { lat: 0, lon: 0 }, 'UTC'));
+});
+
+test('Umgebung: Orte wählen, bewerten, antworten', async () => {
+  const load = async (n) => JSON.parse(readFileSync(new URL(`../data/towns/${n}.json`, import.meta.url)));
+  const ulla = { name: 'Ulladulla', lat: -35.358, lon: 150.472 };
+  for (const [scope, { km, max }] of Object.entries(SCOPES)) {
+    const { cc, towns } = await pickTowns(ulla, scope, load);
+    assert.ok(towns.length > 8 && towns.length <= max + 1, `${scope} ${towns.length}`); assert.ok(towns[0].own); assert.equal(new Set(towns.map((t) => t.id)).size, towns.length);
+    if (km) assert.ok(towns.every((t) => distanceKm(ulla, t) <= km)); else { assert.equal(cc, 'AU'); assert.ok(['Sydney', 'Perth', 'Darwin'].every((n) => towns.some((t) => t.name === n))); }
+  }
+  const de = await pickTowns({ name: 'x', lat: 51.31, lon: 9.48 }, 'land', load); assert.equal(de.cc, 'DE'); assert.ok(['München', 'Köln', 'Hamburg'].every((n) => de.towns.some((t) => t.name === n)));
+  const fiji = await pickTowns({ name: 'x', lat: -16.8, lon: -179.99 }, 'region', load); assert.ok(fiji.towns.length === 3 && fiji.towns.every((t) => Math.abs(lonNear(t.lon, -179.99) + 179.99) < 3), 'über die Datumsgrenze');
+  assert.equal((await pickTowns({ name: 'x', lat: 30, lon: -40 }, 'land', load)).towns.length, 1); assert.ok(spread([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 0, lon: 9 }], 2).length === 2);
+  assert.deepEqual([[1, 0], [0, 1], [-1, -1], [0, -1]].map(([y, x]) => wayTo({ lat: 0, lon: 0 }, { lat: y, lon: x })), ['nördlich', 'östlich', 'südwestlich', 'westlich']);
+  assert.ok(Math.abs(distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 }) - 504) < 3);
+  const day = (o) => ({ sun: 10, light: 13, mm: 0, wet: 0, max: 24, gust: 20, storm: false, ...o });
+  assert.equal(levelOf(score(day({}))), 2); assert.equal(levelOf(score(day({ sun: 0 }))), 1, 'trüb, aber trocken'); assert.equal(levelOf(score(day({ sun: 1, mm: 6, wet: 0.6 }))), 0); assert.equal(levelOf(score(day({ sun: 13, max: 41 }))), 1); assert.equal(levelOf(score(day({ storm: true }))), 1); assert.equal(levelOf(score(day({ sun: 13, storm: true }))), 1, 'Gewitter ist nie schön'); assert.ok(score(day({ light: 0, gust: null })) >= 0);
+  // Ganze Kette mit nachgestellter Antwort, 15:20 Uhr
+  const nowMs = Date.parse('2026-12-25T14:20:00Z'); const now = nowMs / 1000;
+  const sel = await pickTowns({ name: 'Kassel', lat: 51.31, lon: 9.48 }, 'region', load);
+  const { json } = H.around(nowMs, aroundUrl(sel.towns)); json[5].hourly.temperature_2m.fill(null);
+  const d = parseAround(shrinkAround(json, sel, now)); assert.equal(Object.keys(d.towns[0].days).length, 7); assert.equal(Object.keys(d.towns[5].days).length, 0); assert.equal(d.towns[0].days['2026-12-25'].t, sec('2026-12-25T14:00:00Z'), 'heute zählt ab der laufenden Stunde');
+  assert.ok(JSON.stringify(d).length < 90000, String(JSON.stringify(d).length));
+  const list = ranking(d, '2026-12-25', 'nice'); assert.equal(list.length, sel.towns.length - 1); assert.ok(list[0].lon < 9 && list.at(-1).lon > 10); assert.equal(answer(list, 'nice').kind, 'go');
+  assert.equal(Math.round(ranking(d, '2026-12-25', 'warm')[0].d.max), Math.round(Math.max(...list.map((t) => t.d.max)))); // bei gleicher angezeigter Zahl gewinnt der schönere, dann der nähere Ort
+  const T = (own, s, km) => ({ own, name: own ? 'x' : 'y', km, d: { ...day({}), score: s } });
+  assert.equal(answer([T(false, 90, 20), T(true, 86, 0)], 'nice').kind, 'stay'); assert.equal(answer([T(false, 20, 20), T(true, 5, 0)], 'nice').kind, 'bad'); assert.equal(answer([T(false, 90, 20)], 'nice').own, null);
+  assert.throws(() => shrinkAround(json.slice(1), sel, now)); assert.throws(() => parseAround({ towns: [] }));
 });

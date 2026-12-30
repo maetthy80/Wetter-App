@@ -70,6 +70,24 @@ exports.badModel = (url) => {
   return m !== null && !known.includes(m) ? { status: 400, json: { error: true, reason: `Invalid value: Cannot initialize MultiDomains from invalid String value ${m}` } } : null;
 };
 
+/** Umgebung: viele Orte in einer Abfrage. Im Westen sonnig, zum Osten hin Wolken und Regen; ab dem dritten Tag umgekehrt. Falsche Anfragen lehnt auch der echte Dienst ab */
+exports.around = (nowMs, url, tz = 'Europe/Berlin') => {
+  const q = new URL(url).searchParams;
+  const [lat, lon] = ['latitude', 'longitude'].map((k) => q.get(k).split(',').map(Number));
+  if (lat.length !== lon.length || q.get('timezone') !== 'auto' || q.get('hourly').split(',').length > 10) return { status: 400, json: { error: true, reason: 'falsche Anfrage' } };
+  const base = exports.forecast(nowMs, tz);
+  const [w, e] = [Math.min(...lon), Math.max(...lon)];
+  const n = 24 * Number(q.get('forecast_days'));
+  const one = (la, lo, k) => {
+    const time = base.hourly.time.slice(0, n);
+    const x = (i) => { const v = e > w ? (lo - w) / (e - w) : 0.5; return i < 48 ? v : 1 - v; }; // 0 schön, 1 schlecht
+    const noon = (i) => Math.max(0, Math.sin(((i % 24) - 6) / 14 * Math.PI));
+    return { latitude: la, longitude: lo, timezone: tz, elevation: 100, location_id: k, hourly: { time, temperature_2m: time.map((_, i) => 14 + 12 * noon(i) - 8 * x(i)), precipitation: time.map((_, i) => (x(i) > 0.7 && i % 24 > 9 && i % 24 < 17 ? 1.2 : 0)),
+      weather_code: time.map((_, i) => (x(i) > 0.7 ? (i % 24 > 9 && i % 24 < 17 ? 61 : 3) : x(i) > 0.4 ? 2 : 0)), wind_gusts_10m: time.map((_, i) => 20 + 40 * x(i)), sunshine_duration: time.map((_, i) => (i % 24 > 6 && i % 24 <= 20 ? 3600 * Math.max(0, 1 - 1.3 * x(i)) : 0)), is_day: time.map((_, i) => (i % 24 >= 6 && i % 24 < 20 ? 1 : 0)) } };
+  };
+  return { json: lat.map((la, k) => one(la, lon[k], k)) };
+};
+
 /** Modellvergleich: erste Tage einig, danach laufen die Modelle auseinander. UKMO und ICON enden früher. */
 exports.accuracy = (nowMs, tz, url) => {
   const { hourly: { time, temperature_2m: temp, precipitation: rain } } = exports.forecast(nowMs, tz);
