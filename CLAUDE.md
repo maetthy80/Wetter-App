@@ -124,6 +124,10 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
 - Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
   Mit einer echten Antwort geprüft am 31.12.2026 (Ulladulla, 150 km, 21 Orte).
+- Warnungen im Ausland (Frage vom 31.12.2026, noch nicht in der App): `https://alerts.kde.org/alert/area?min_lat=..&max_lat=..&min_lon=..&max_lon=..` liefert Kennungen, `/alert/KENNUNG` die amtliche Warnung
+  (CAP-XML mit Polygonen), ohne Schlüssel, rund 150 Länder, für Australien die Originale des BOM. Kein CORS (geprüft am 31.12.2026), daher `cloudflare/warnungen.js` als Zwischenstation (Cloudflare Worker, richtet
+  der Nutzer ein, einzige Ausnahme von „kein Server“). Regeln: Server verlinken, amtliche Quelle nennen, nichts verändern. Ersetzte Meldungen (`references`) bleiben in der Liste und müssen aussortiert werden.
+  Küstenwarnungen gelten auf See, das Gebiet beginnt knapp vor Ulladulla (0,8 km).
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
