@@ -17,7 +17,7 @@ import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl }
 import { metForecastUrl, parseMet } from './met.js';
 import { fetchBackup, parseBackup } from './ski-backup.js';
 import { avalancheHtml, skiAreasHtml, skiBackupHtml, skiDayHtml, skiForm, skiHomeHtml, skiNote, skiRow } from './ski-view.js';
-import { STRONG_GUST, icon, isGusty, uvText, weatherText, windArrow, windFrom } from './weather.js';
+import { gustKey, gustLevel, icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { GERMANY, parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
 import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './around.js';
@@ -640,7 +640,7 @@ function renderHome(p) {
       const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
-        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr.${days.some((d) => isGusty(d.dayGust)) ? ` Windlinien darunter: Böen ab ${STRONG_GUST} km/h.` : ''}</p>
+        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr. ${gustKey(days.map((d) => d.dayGust))}</p>
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
         ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
@@ -700,7 +700,7 @@ function partsHtml(d, tz) {
 }
 
 const rainClass = (v) => (v === null || v < 0.1 ? '' : v < 1 ? ' r1' : v < 4 ? ' r2' : ' r3');
-const gustClass = (v) => (v === null || v < 50 ? '' : v < 75 ? ' g1' : ' g2');
+const gustClass = (v) => ['', ' g1', ' g2'][gustLevel(v)];
 
 function renderDay(p, key) {
   const now = nowSec();

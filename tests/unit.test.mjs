@@ -12,7 +12,7 @@ import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea,
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
-import { icon } from '../js/weather.js';
+import { gustKey, gustText, icon } from '../js/weather.js';
 import { metCode, metForecastUrl, parseMet } from '../js/met.js';
 import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
 import H from './browser-helpers.cjs';
@@ -694,7 +694,7 @@ test('Umgebung: Orte wählen, bewerten, antworten', async () => {
   assert.ok(Math.abs(distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 }) - 504) < 3);
   const day = (o) => ({ sun: 10, light: 13, mm: 0, wet: 0, max: 24, gust: 20, storm: false, ...o });
   assert.equal(levelOf(score(day({}))), 2); assert.equal(levelOf(score(day({ sun: 0 }))), 1, 'trüb, aber trocken'); assert.equal(levelOf(score(day({ sun: 1, mm: 6, wet: 0.6 }))), 0); assert.equal(levelOf(score(day({ sun: 13, max: 41 }))), 1); assert.equal(levelOf(score(day({ storm: true }))), 1); assert.equal(levelOf(score(day({ sun: 13, storm: true }))), 1, 'Gewitter ist nie schön');
-  assert.deepEqual([49, 59.4, 59.6, 71, 90, 110].map((gust) => levelOf(score(day({ sun: 13, gust })))), [2, 2, 1, 1, 1, 0], 'ab 60 km/h Böen nie schön'); assert.ok(score(day({ gust: 80 })) < score(day({ gust: 65 }))); assert.ok(score(day({ light: 0, gust: null })) >= 0);
+  assert.deepEqual([20, 44.4, 44.6, 64.4, 64.6, 110].map((gust) => levelOf(score(day({ sun: 13, gust })))), [2, 2, 1, 1, 0, 0], 'ab 45 km/h Böen nie schön, ab 65 schlecht'); assert.ok(score(day({ gust: 40 })) < score(day({ gust: 30 })) && score(day({ gust: 30 })) === score(day({ gust: 10 }))); assert.ok(score(day({ gust: 80 })) < score(day({ gust: 65 }))); assert.ok(score(day({ light: 0, gust: null })) >= 0);
   // Ganze Kette mit nachgestellter Antwort, 15:20 Uhr
   const nowMs = Date.parse('2026-12-25T14:20:00Z'); const now = nowMs / 1000;
   const sel = await pickTowns({ name: 'Kassel', lat: 51.31, lon: 9.48 }, 'region', load);
@@ -708,9 +708,11 @@ test('Umgebung: Orte wählen, bewerten, antworten', async () => {
   assert.throws(() => shrinkAround(json.slice(1), sel, now)); assert.throws(() => parseAround({ towns: [] }));
 });
 
-test('Windlinien am Symbol ab 60 km/h Böen, am Tag nur von 7 bis 20 Uhr', () => {
-  for (const code of [0, 3, 65, 95, 180, null]) { assert.ok(icon(code, true, '', 60).includes('i-gust')); assert.ok(!icon(code, true, '', 59.4).includes('i-gust')); assert.ok(!icon(code).includes('i-gust')); }
-  assert.match(icon(0, true, '', 80), /aria-label="Klar, starke Böen"/);
+test('Windzeichen am Symbol: Linien ab 45, Windsack ab 65 km/h Böen, am Tag nur von 7 bis 20 Uhr', () => {
+  const sign = (gust, code = 0) => { const x = icon(code, true, '', gust); return (x.includes('i-gust') ? 1 : 0) + (x.includes('i-storm') ? 2 : 0); };
+  for (const code of [0, 3, 65, 95, 180, null]) assert.deepEqual([null, 44.4, 44.6, 64.4, 65, 187].map((g) => sign(g, code)), [0, 0, 1, 1, 2, 2]);
+  assert.deepEqual([44, 45, 65, 90, 105, 120].map(gustText), ['', 'starke Böen', 'Sturmböen', 'schwere Sturmböen', 'orkanartige Böen', 'Orkanböen']);
+  assert.match(icon(0, true, '', 80), /aria-label="Klar, Sturmböen"/); assert.equal(gustKey([20, null]), ''); assert.match(gustKey([50]), /^Windlinien[^.]*45 km\/h\.$/); assert.match(gustKey([50, 70]), /Windlinien.*Windsack/);
   const at = (gustAt) => { const now = sec('2026-12-24T23:00:00Z'); const hours = Array.from({ length: 24 }, (_, i) => ({ t: now + i * 3600, temp: 5, code: 0, mm: 0, prob: 0, gust: i === gustAt ? 80 : 20, isDay: true })); return buildDays({ tz: 'Europe/Berlin', hours }, now)[0]; };
   assert.equal(at(3).dayGust, 20, 'nachts zählt nicht'); assert.equal(at(3).gust, 80); assert.equal(at(12).dayGust, 80);
 });

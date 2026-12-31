@@ -58,17 +58,23 @@ const ART = {
   hail: () => LOW + flake(15, 37) + BOLT + flake(35, 37),
 };
 
-/** Starke Böen ab dem angezeigten Wert 60 km/h */
-export const STRONG_GUST = 60;
-export const isGusty = (gust) => Math.round(gust ?? 0) >= STRONG_GUST;
-const GUST = '<path class="i-gust" d="M5 41h33a3.400 3.400 0 1 0-3.400-3.400M13 46h17"/>';
+/** Böen in km/h: ab 45 unangenehm (Windlinien), ab 65 Sturmböen wie beim DWD (roter Windsack). Es zählt der angezeigte, gerundete Wert */
+export const STRONG_GUST = 45;
+export const STORM_GUST = 65;
+export const gustLevel = (gust) => { const v = Math.round(gust ?? 0); return v >= STORM_GUST ? 2 : v >= STRONG_GUST ? 1 : 0; };
+/** In Worten, ab 65 mit den Grenzen des DWD */
+export const gustText = (gust) => { const v = Math.round(gust ?? 0); return v >= 120 ? 'Orkanböen' : v >= 105 ? 'orkanartige Böen' : v >= 90 ? 'schwere Sturmböen' : v >= STORM_GUST ? 'Sturmböen' : v >= STRONG_GUST ? 'starke Böen' : ''; };
+/** Erklärung der Zeichen, nur für die, die vorkommen */
+export const gustKey = (gusts) => [`Windlinien darunter: Böen ab ${STRONG_GUST} km/h.`, `Roter Windsack: Sturmböen ab ${STORM_GUST} km/h.`].filter((_, i) => gusts.some((g) => gustLevel(g) === i + 1)).join(' ');
+const GUST = ['', '<path class="i-gust" d="M5 41h33a3.400 3.400 0 1 0-3.400-3.400M13 46h17"/>',
+  '<path class="i-pole" d="M6 34.500v13"/><path class="i-storm" d="M8 34.500l9 .8v11.400l-9 .8zM22 35.750l9 .8v8.900l-9 .8zM36 37l8 .7v6.600l-8 .7z"/><path class="i-sock" d="M17 35.300l5 .45v10.500l-5 .45zM31 36.550l5 .45v8l-5 .45z"/>'];
 
-/** gust: Böen in km/h, ab 60 stehen Windlinien unter dem etwas kleineren Symbol */
+/** gust: Böen in km/h, bei starken Böen steht das Windzeichen unter dem etwas kleineren Symbol */
 export function icon(code, isDay = true, cls = '', gust = null) {
   const art = ART[CODES[code]?.[1]];
   const body = art ? art(isDay) : '<path class="i-fog" d="M18 24h12"/>';
-  const windy = isGusty(gust);
-  return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}${windy ? ', starke Böen' : ''}">${windy ? `<g transform="translate(6 2.5) scale(.74)">${body}</g>${GUST}` : body}</svg>`;
+  const level = gustLevel(gust);
+  return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}${level ? `, ${gustText(gust)}` : ''}">${level ? `<g transform="translate(6 ${level === 2 ? 0 : 2.5}) scale(.74)">${body}</g>${GUST[level]}` : body}</svg>`;
 }
 
 /** UV-Index in Worten, Stufen der Weltgesundheitsorganisation */

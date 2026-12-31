@@ -83,7 +83,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Tagessymbol (`dayCode`, `daySymbol` in `js/forecast.js`, Wunsch vom 29.12.2026): gilt für 7 bis 20 Uhr, damit Regen in der Nacht keinen sonnigen Tag verdeckt. Regnet es nur nachts, steht „nachts“
   unter der Menge. Ist mindestens ein Drittel der hellen Stunden freundlich (Code 0 bis 2 zusammengezählt), zeigt
   das Symbol Sonne und Regen bzw. Sonne und Wolken. Gibt es mehr Sonnen- als Regenstunden, steht die Sonne groß vorn (eigene Codes 180 und 185, nur in `dayCode`); Gewitter, Schneeregen und gefrierender Regen am Tag behalten immer ihr eigenes Zeichen.
-- Windlinien unter dem Wettersymbol (Wunsch vom 31.12.2026): Böen ab 60 km/h (`STRONG_GUST` in `js/weather.js`), überall per viertem Wert von `icon`; das Tagessymbol zählt nur Böen von 7 bis 20 Uhr (`dayGust`).
+- Windzeichen unter dem Wettersymbol (Wunsch vom 31.12.2026, `js/weather.js`): Linien ab 45 km/h Böen (`STRONG_GUST`; 60 war dem Nutzer viel zu spät, ab 40 stünde es an fast jedem zweiten Tag), roter Windsack
+  ab 65 (`STORM_GUST`, Sturmböen beim DWD). Überall per viertem Wert von `icon`; das Tagessymbol zählt nur Böen von 7 bis 20 Uhr (`dayGust`).
   MET Norway liefert keine Böen, dort fehlt das Zeichen.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind
@@ -116,7 +117,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   zum Saisonbeginn, dann neu erzeugen. Manche Gebiete sind nur als Punkt erfasst, dort gilt ein Umkreis nach Pistenlänge.
 - Umgebung (`js/around.js`, `js/around-view.js`): eine Open-Meteo-Abfrage für alle Orte zusammen, aber jeder Ort zählt als eigener Abruf (höchstens 15 bis 31, vorher waren es dem Nutzer zu viele Punkte). Deshalb nur laden, wenn die Seite
   offen ist, 3 Stunden behalten und die Zahl der Orte nicht erhöhen. Die Bewertung (`score`) ist eine Faustregel der App: Sonnenanteil und Trockenheit, Abzug für Kälte, Hitze, Wind; mit Gewitter
-  oder Böen ab 60 km/h nie „schön“ (Wunsch vom 31.12.2026). Es zählen die Stunden von 7 bis 20 Uhr, heute nur die übrigen, ab 18 Uhr beginnt die Auswahl mit morgen. Läuft immer über Open-Meteo, auch wenn sonst der DWD gewählt ist.
+  oder Böen ab 45 km/h nie „schön“, mit Sturmböen ab 65 immer „schlecht“ (Wunsch vom 31.12.2026). Es zählen die Stunden von 7 bis 20 Uhr, heute nur die übrigen, ab 18 Uhr beginnt die Auswahl mit morgen. Läuft immer über Open-Meteo, auch wenn sonst der DWD gewählt ist.
 - Standort auf der Umgebungskarte (`findMe`, `locate`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
 - Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
