@@ -14,6 +14,7 @@ export function storedKeys() {
 }
 
 export const nowSec = () => Date.now() / 1000;
+const STUCK = 60; // Sekunden: Legt das Handy die App mitten im Laden schlafen, endet die Abfrage womöglich nie
 export const placeKey = (p) => `${p.lat},${p.lon}`;
 
 class ServiceError extends Error {
@@ -67,6 +68,8 @@ export class Service {
   cacheKey(key) { return `${this.name}:${this.keepOnlyLatest ? 'latest' : key}`; }
   get(place) { return this.entries.get(this.keyOf(place)) ?? null; }
 
+  maxAgeOf(place) { return typeof this.maxAge === 'function' ? this.maxAge(place) : this.maxAge; }
+
   /** Lädt, wenn die Daten zu alt sind. Nach Fehlern höchstens alle 2 Minuten, beim Limit alle 30 Minuten. */
   async load(place, force = false) {
     const key = this.keyOf(place);
@@ -75,25 +78,31 @@ export class Service {
     const entry = this.entries.get(key);
     if (!known && entry.data) this.onChange(place); // gespeicherten Stand sofort zeigen
     const now = nowSec();
-    if (entry.loading) return;
+    if (entry.loading && now - entry.since < STUCK && now >= entry.since) return;
     if (!force) {
       if (entry.error && now - entry.tried < (entry.error.kind === 'limit' || entry.error.kind === 'uncovered' ? 1800 : 120)) return;
-      if (!entry.error && entry.at && now - entry.at < this.maxAge && now >= entry.at) return;
+      if (!entry.error && entry.at && now - entry.at < this.maxAgeOf(place) && now >= entry.at) return;
     }
+    const run = entry.run = {}; // eine hängengebliebene ältere Abfrage darf später nichts mehr überschreiben
     entry.loading = true;
+    entry.since = now;
     this.onChange(place);
     try {
       const json = await this.fetch(place, now);
       const data = await this.parse(json, place);
+      if (entry.run !== run) return;
       Object.assign(entry, { data, at: nowSec(), error: null });
       if (this.saves(place)) write(this.cacheKey(key), { key, at: entry.at, json });
     } catch (e) {
+      if (entry.run !== run) return;
       entry.error = { message: e.message, kind: e.kind ?? 'error' };
       if (e.kind === 'uncovered') { entry.data = null; entry.at = null; }
     } finally {
-      entry.loading = false;
-      entry.tried = nowSec();
-      this.onChange(place);
+      if (entry.run === run) {
+        entry.loading = false;
+        entry.tried = nowSec();
+        this.onChange(place);
+      }
     }
   }
 }

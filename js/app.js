@@ -24,7 +24,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 38;
+const VERSION = 39;
 const VERSION_DATE = '31.12.2026';
 
 const $ = (id) => document.getElementById(id);
@@ -97,7 +97,8 @@ const around = Object.fromEntries(Object.keys(SCOPES).map((scope) => [scope, new
 const alerts = new Service({ name: 'alerts', url: alertsUrl, parse: parseAlerts, maxAge: 5 * 60, onChange });
 const radar = new Service({ // in Reichweite der DWD-Radare mit Vorhersage, sonst weltweit von RainViewer
   name: 'radar', url: (p, now) => (hasDwdRadar(p) ? radarUrl(p, now) : RAINVIEWER_INDEX), parse: (json, p) => (hasDwdRadar(p) ? parseRadar(json) : parseRainviewer(json, p)),
-  saves: hasDwdRadar, maxAge: 5 * 60, onChange, keepOnlyLatest: true });
+  saves: hasDwdRadar, maxAge: (p) => (hasDwdRadar(p) ? 5 : 2) * 60, // im Ausland ist die Liste der Bilder winzig, geladen werden nur neue
+  onChange, keepOnlyLatest: true });
 const wind = new Service({ name: 'wind', url: windUrl, parse: parseWind, maxAge: 60 * 60, onChange: () => render(), keepOnlyLatest: true }); // je Gebiet, nicht je Ort
 
 /** DWD-Station zum Ort, einmal gesucht und gemerkt. Schlägt die Suche fehl, wählt der Dienst selbst die nächste. */
@@ -440,6 +441,7 @@ function onRoute() {
   const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
   if (r.view !== 'radar') radarView?.stop();
   if (r.view !== 'wind') windView?.leave();
+  if (r.view === 'radar' && r.view !== lastRoute?.view) radarView?.latest();
   if (changed) { chartHour = null; showPast = false; openHours.clear(); }
   lastRoute = r;
   render();
@@ -996,7 +998,8 @@ document.addEventListener('toggle', (ev) => {
 // ---------- Start und Aktualisierung ----------
 // Jede Minute neu zeichnen: Alter der Daten, "jetzt"-Zeile und Tageswechsel stimmen dann auch bei offener App.
 setInterval(() => { if (!document.hidden) { render(); refresh(); } }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { radarView?.stop(); windView?.leave(); } else { loadPlaces(); render(); refresh(); followGps(); } });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); radarView?.stop(); windView?.leave(); } else { if (Date.now() - hiddenAt > 60000) radarView?.latest(); loadPlaces(); render(); refresh(); followGps(); } });
 addEventListener('storage', (ev) => { if (ev.key === null || /:(places|active|source)$/.test(ev.key)) { loadPlaces(); loadSource(); onRoute(); } });
 addEventListener('online', () => refresh(true));
 addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); } });

@@ -66,6 +66,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Radar im Ausland (Wunsch vom 25.12.2026): `js/radar-abroad.js` nutzt RainViewer (nur private Nutzung, ohne Schlüssel, höchstens
   100 Abfragen je Minute, letzte 2 Stunden, keine Vorhersage). Maßgeblich ist die Reichweite der DWD-Radare (160 km), nicht das
   Raster: Dahinter meldet Bright Sky 0, was fälschlich „trocken“ hieße (etwa Wien). Flächen ohne Radar grau zeigen.
+- Radar aktualisieren (Rückmeldung vom 31.12.2026, „aktualisiert sich nicht“): Knopf auf der Karte (`reload`, höchstens alle 15 Sekunden eine Abfrage). Beim Öffnen des Radars und nach über einer Minute im Hintergrund springt
+  die Anzeige aufs neueste Bild (`latest`), sonst bliebe ein früher gewähltes Bild stehen. Eine Abfrage, die nach 60 Sekunden nicht fertig ist, gilt in `Service` als hängengeblieben (`STUCK`). RainViewer: ein Bild alle
+  10 Minuten, erscheint erst nach etwa 5 Minuten, deshalb im Ausland alle 2 Minuten nachsehen (nur die kleine Liste und neue Bilder).
 - Radaranimation: `js/radar-motion.js` schätzt die Zugrichtung und berechnet Zwischenbilder, nur beim
   Abspielen (vier Bilder per B-Spline, sonst pulsiert es alle 5 Minuten). `Tween.draw` ist zeitkritisch:
   Änderungen mit gedrosselter CPU messen. Angehalten muss immer das echte 5-Minuten-Bild zu sehen sein.
@@ -128,7 +131,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   (CAP-XML mit Polygonen), ohne Schlüssel, rund 150 Länder, für Australien die Originale des BOM. Kein CORS (geprüft am 31.12.2026), daher `cloudflare/warnungen.js` als Zwischenstation (Cloudflare Worker, richtet
   der Nutzer ein, einzige Ausnahme von „kein Server“). Regeln: Server verlinken, amtliche Quelle nennen, nichts verändern. Ersetzte Meldungen (`references`) bleiben in der Liste und müssen aussortiert werden.
   Küstenwarnungen gelten auf See, das Gebiet beginnt knapp vor Ulladulla (0,8 km).
-  Zwischenstation vom Nutzer am 31.12.2026 als nicht smart abgelehnt, nicht ohne neue Zusage einbauen. Andere Wege geprüft am 31.12.2026: Pirate Weather (laut eigener Doku keine australischen Warnungen), GitHub-Zeitplan
+  Stand 31.12.2026: Der Nutzer will den Server doch, aber nicht öffentlich, mittelfristig auch die App nur für wenige Freunde. Auf später verschoben, erst beginnen, wenn er es anspricht. Vorschlag: App und Server zusammen
+  bei Cloudflare unter eigener Domain, Anmeldung per E-Mail-Code (Cloudflare Access), Alarm per Web Push, vorher Favoriten übertragen, zuletzt Repository privat und Pages aus. Andere Wege geprüft am 31.12.2026: Pirate Weather (laut eigener Doku keine australischen Warnungen), GitHub-Zeitplan
   (Läufe oft stundenlang verspätet), Xweather (CORS frei, BOM dabei, kostenloser Zugang aber nur zum Testen), WMO SWIC (kein CORS, robots sperrt), Queensland (seit Februar 2026 alt), MeteoAlarm (nur Europa, Token). Übrig: KDE
   um CORS bitten, oder OpenWeather One Call (CORS frei, nennt BOM als Quelle, ODbL, 1.000 Abrufe am Tag frei, eigener Schlüssel nötig, der nur auf dem Gerät liegen dürfte; Lieferung für Australien ungeprüft).
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren

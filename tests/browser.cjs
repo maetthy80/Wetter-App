@@ -218,7 +218,7 @@ const tests = {
     const before = tiles; const next = H.rainviewer(NOW + 600000, []);
     p.m.rvIndex = next.index; p.m.rvTile = (u) => { tiles++; return next.tile(u); };
     await p.later(600000); await p.click('[data-nav=home]'); await p.click('[data-nav=radar]');
-    await p.sees('#radar-here', 'ca. 5,6'); await p.fill('#radar-slider', '12'); await p.sees('#radar-here', 'kein Regen'); await p.sees('#radar-time', '01:20');
+    await p.sees('#radar-time', '01:20'); await p.sees('#radar-here', 'kein Regen'); await p.sees('#radar-kind', 'letzte Messung');
     assert.ok(tiles - before <= 4 && tiles - before === before / 14, `${tiles - before} neue Kacheln, vorher ${before}`);
     p.m.rvIndex = () => 'offline'; await p.later(3600000); await p.click('[data-nav=home]'); await p.click('[data-nav=radar]');
     await p.sees('#radar-msg', 'Radar nicht verfügbar'); await p.sees('#radar-msg', 'letzten Stand');
@@ -226,6 +226,29 @@ const tests = {
     const none = H.rainviewer(p.t, [], -999); p.m.rvIndex = none.index; p.m.rvTile = none.tile;
     await p.reload(); await p.sees('#radar-msg', 'kein Radar in der Nähe'); assert.equal(await p.text('#radar-here'), '–');
     assert.equal(dwd, 0, 'keine Abfrage beim DWD');
+    await p.done();
+  },
+
+  async 'Radar aktualisieren: Knopf, Rückkehr in die App, hängende Abfrage'(b, url) {
+    let asked = 0; const at = (ms) => () => { asked++; return { json: radarJson(ms) }; };
+    const p = await open(b, url, { hash: '#/radar', mocks: { radar: at(NOW) } });
+    await p.sees('#radar-time', '15:20 Uhr'); await p.sees('#radar-checked', 'neue Bilder alle 5 Minuten');
+    // Zweimal tippen direkt nach dem Laden: Antwort ohne neue Abfrage
+    await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres Bild als 15:20 Uhr'); await p.click('#radar-reload'); assert.equal(asked, 1);
+    await p.later(60000); await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres'); assert.equal(asked, 2, 'von Hand auch vor Ablauf der 5 Minuten');
+    // Älteres Bild gewählt: Der Knopf springt zum neuesten
+    await p.fill('#radar-slider', '3'); p.m.radar = at(NOW + 600000); await p.later(120000);
+    await p.click('#radar-reload'); await p.sees('#radar-toast', 'Neues Bild: 15:30 Uhr'); await p.sees('#radar-time', '15:30 Uhr'); await p.sees('#radar-kind', 'letzte Messung');
+    // Zurück aus dem Hintergrund: neuestes Bild statt des vorher gewählten
+    const hide = (v) => p.evaluate((h) => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await p.fill('#radar-slider', '5'); await hide(true); p.m.radar = at(NOW + 1200000); await p.later(600000); await hide(false);
+    await p.sees('#radar-time', '15:40 Uhr'); await p.sees('#radar-kind', 'letzte Messung');
+    // Eine Abfrage, die nie endet, blockiert nicht für immer
+    await p.evaluate(() => { window.realFetch = window.fetch; window.fetch = (u, o) => (String(u).includes('/radar') ? new Promise(() => {}) : window.realFetch(u, o)); });
+    await p.later(30000); await p.click('#radar-reload'); await p.waitForSelector('#radar-reload.is-busy');
+    await p.evaluate(() => { window.fetch = window.realFetch; }); p.m.radar = at(NOW + 1800000);
+    await p.later(120000); await p.click('#radar-reload'); await p.sees('#radar-time', '15:50 Uhr'); await p.waitForSelector('#radar-reload:not(.is-busy)');
+    p.m.radar = () => 'offline'; await p.later(30000); await p.click('#radar-reload'); await p.sees('#radar-msg', 'Radar nicht verfügbar'); assert.equal(await p.text('#radar-toast'), '');
     await p.done();
   },
 
@@ -488,7 +511,7 @@ const tests = {
     const dot = await p.evaluate(() => { const all = [...document.querySelectorAll('.spot, .spot-dot')].map((e) => e.getBoundingClientRect()).map((r) => [r.x + r.width / 2, r.y + r.height / 2]); const box = document.querySelector('.around-box').getBoundingClientRect(); for (const [x, y] of all) for (const [dx, dy] of [[0, 28], [0, -28], [36, 0], [-36, 0]]) { const [X, Y] = [x + dx, y + dy]; if (Y > box.y + 120 && Y < box.bottom - 40 && X > 70 && X < box.right - 70 && document.elementFromPoint(X, Y)?.closest('.map') && !document.elementFromPoint(X, Y).closest('.leaflet-marker-icon, .leaflet-control')) return [X, Y]; } return null; });
     assert.ok(dot); await p.mouse.click(...dot); await p.waitForSelector('.spot-info:not([hidden])');
     // Knopf: eigener Standort, dann Umgebung von dort
-    await p.click('[data-tool=me]'); await p.sees('.spot-info', 'Dein Standort'); await p.sees('.spot-info', '72 km nördlich von Kassel'); await p.click('[data-do=here]'); await p.sees('#top', '◎'); await p.sees('.around-answer', '150 km'); assert.equal(n, 4);
+    await p.click('[data-tool=me]'); await p.sees('.spot-info', 'Dein Standort'); await p.sees('.spot-info', '72 km nördlich von Kassel'); await p.click('[data-do=here]'); await p.sees('#top', '◎'); await p.waitForSelector('#around-best:not([hidden])'); await p.sees('.around-answer', '150 km'); assert.equal(n, 4);
     assert.deepEqual(await p.locator('#view-around .pin').allInnerTexts(), ['Du']); assert.equal(await p.evaluate(() => location.hash), '#/umgebung');
     await p.done();
     // Nicht erlaubt: nichts ungefragt, beim Tippen eine klare Meldung

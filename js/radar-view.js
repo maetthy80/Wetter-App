@@ -1,5 +1,5 @@
 // Regenradar auf der Karte mit Zeitregler.
-import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
+import { NO_MAP, PAUSE, PLAY, RELOAD, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
 import { buildLookup, outline } from './projection.js';
 import { lookupFor } from './radar-abroad.js';
 import { SCALE, paint, toMmPerHour, valueAt } from './radar-data.js';
@@ -15,7 +15,9 @@ const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFra
 export class RadarView {
   constructor(root, { onRetry }) {
     root.innerHTML = `
-      <div class="map" role="region" aria-label="Karte mit Regenradar"></div>
+      <div class="map-box"><div class="map" role="region" aria-label="Karte mit Regenradar"></div>
+        <div class="map-tools radar-tools"><button type="button" id="radar-reload" aria-label="Radar aktualisieren">${RELOAD}</button></div>
+        <p id="radar-toast" role="status"></p></div>
       <div class="radar-panel">
         <div id="radar-msg" role="status"></div>
         <div class="radar-row">
@@ -27,7 +29,7 @@ export class RadarView {
         <div class="radar-ticks" id="radar-ticks" aria-hidden="true"></div>
         <div class="legend" aria-label="Farbskala Regen in Millimeter pro Stunde">${
           SCALE.map((s) => `<span><i style="background:rgb(${s.rgb.join(' ')})"></i>${s.label}</span>`).join('')}<span class="unit">mm/Std.</span></div>
-        <p class="stand" id="radar-stand"></p>
+        <p class="stand"><span id="radar-checked"></span> <span id="radar-stand"></span></p>
       </div>`;
     this.$ = (id) => root.querySelector(`#${id}`);
     this.root = root;
@@ -38,6 +40,7 @@ export class RadarView {
     this.selected = null; // Zeitpunkt des gewählten Bildes
     this.slider.addEventListener('input', () => { this.stop(); this.show(Number(this.slider.value)); });
     this.$('radar-play').addEventListener('click', () => (this.playing ? this.stop() : this.play()));
+    this.$('radar-reload').addEventListener('click', () => this.reload());
     this.$('radar-msg').addEventListener('click', (e) => { if (e.target.closest('button')) this.onRetry(); });
   }
 
@@ -77,7 +80,37 @@ export class RadarView {
     }
     if ((entry?.data ?? null) !== this.data) this.setData(entry?.data ?? null);
     this.message();
+    this.$('radar-reload').classList.toggle('is-busy', Boolean(entry?.loading));
+    this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr, neue Bilder alle ${abroad ? 10 : 5} Minuten.` : '';
+    if (this.asked && !entry?.loading) this.answer();
     requestAnimationFrame(() => this.map.invalidateSize());
+  }
+
+  /** Zum neuesten Bild springen: Ein vorher gewähltes älteres sähe nach dem Zurückkehren wie ein veraltetes Radar aus */
+  latest() {
+    this.stop();
+    this.selected = null;
+    if (this.data) this.show(Math.max(0, this.data.frames.findIndex((f) => f.t === this.data.base)));
+  }
+
+  /** Von Hand aktualisieren. Wer mehrmals tippt, löst höchstens alle 15 Sekunden eine Abfrage aus */
+  reload() {
+    this.latest();
+    this.$('radar-toast').textContent = '';
+    this.asked = { base: this.data?.base };
+    const e = this.entry;
+    if (e?.at && !e.error && !e.loading && nowSec() - e.at < 15) this.answer(); else this.onRetry();
+  }
+
+  /** Sagen, was das Aktualisieren gebracht hat. Fehler stehen schon unter der Karte */
+  answer() {
+    const { base } = this.asked;
+    this.asked = null;
+    if (!this.data || this.entry.error) return;
+    const toast = this.$('radar-toast');
+    toast.textContent = this.data.base === base ? `Noch kein neueres Bild als ${time(base, this.tz)} Uhr` : `Neues Bild: ${time(this.data.base, this.tz)} Uhr`;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => { toast.textContent = ''; }, 4000);
   }
 
   setData(data) {
