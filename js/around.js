@@ -2,6 +2,7 @@
 // Jeder Ort zählt beim Dienst als eigener Abruf (10.000 am Tag), deshalb wenige Orte und höchstens alle drei Stunden laden.
 import { dayCode, inDaytime, parseForecast } from './forecast.js';
 import { dayKey } from './time.js';
+import { STRONG_GUST, isGusty } from './weather.js';
 import { TOWN_TILES } from './town-tiles.js';
 
 const RAD = Math.PI / 180;
@@ -99,7 +100,9 @@ export function daySummary(hours, now) {
 export function score({ sun, light, mm, wet, max: top, gust, storm }) {
   const shine = light ? Math.min(1, sun / light) : 0;
   const rain = Math.min(1, Math.max(mm / 8, wet * 1.5));
-  const minus = Math.min(20, Math.max(0, (5 - top) * 1.5)) + Math.min(45, Math.max(0, (top - 30) * 4)) + Math.min(25, Math.max(0, ((gust ?? 0) - 50) * 0.8)) + (storm ? 36 : 0); // mit Gewitter oder Eisregen nie "schön"
+  // Ab 60 km/h Böen höchstens "mittel", ab etwa 95 "schlecht" (Wunsch vom 31.12.2026)
+  const wind = isGusty(gust) ? Math.min(75, 36 + (Math.round(gust) - STRONG_GUST) * 0.85) : Math.max(0, ((gust ?? 0) - 50) * 0.8);
+  const minus = Math.min(20, Math.max(0, (5 - top) * 1.5)) + Math.min(45, Math.max(0, (top - 30) * 4)) + wind + (storm ? 36 : 0); // mit Gewitter oder Eisregen nie "schön"
   return Math.round(Math.max(0, 55 * shine + 45 * (1 - rain) - minus));
 }
 export const LEVELS = ['schlecht', 'mittel', 'schön'];
@@ -124,7 +127,8 @@ export function shrinkAround(json, { cc, towns }, now) {
 }
 export function parseAround(json) {
   if (!Array.isArray(json?.towns) || !json.towns[0]?.own || !json.towns.some((t) => Object.keys(t.days ?? {}).length)) throw new Error('Unerwartete Antwort des Vorhersagedienstes');
-  return json;
+  // Neu bewerten: Gespeicherte Werte können von einer älteren Fassung der Faustregel stammen
+  return { ...json, towns: json.towns.map((t) => ({ ...t, days: Object.fromEntries(Object.entries(t.days ?? {}).map(([k, d]) => [k, { ...d, score: score(d) }])) })) };
 }
 
 /** Wonach sortiert wird: Wert (größer ist besser) */

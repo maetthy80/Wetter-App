@@ -4,7 +4,7 @@ import { NO_MAP, RETRY, TILES_FAILED, createMap } from './map.js';
 import { regionName } from './places.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
-import { icon, weatherText } from './weather.js';
+import { STRONG_GUST, icon, isGusty, weatherText } from './weather.js';
 
 const TOP = 10; // Zeilen der Rangliste
 const PILL = [62, 36]; // Platz für Symbol und Temperatur in Bildpunkten
@@ -155,7 +155,7 @@ export class AroundView {
       if (mine >= TOP) rows.push(list[mine]);
       this.$('.around-list').innerHTML = rows.map((t) => {
         const i = list.indexOf(t);
-        return `<li><button type="button" data-i="${i}"><span class="a-rank">${i + 1}</span><i class="lv${levelOf(t.d.score)}"><span class="sr">${LEVELS[levelOf(t.d.score)]}</span></i>${icon(t.d.code)}
+        return `<li><button type="button" data-i="${i}"><span class="a-rank">${i + 1}</span><i class="lv${levelOf(t.d.score)}"><span class="sr">${LEVELS[levelOf(t.d.score)]}</span></i>${icon(t.d.code, true, '', t.d.gust)}
           <span class="a-name"><strong>${esc(t.own ? this.place.name : t.name)}</strong><small>${where(own, t)}</small><small>${facts(t.d, this.wish)}</small></span><b>${int(t.d.max)}°</b></button></li>`;
       }).join('');
     }
@@ -191,10 +191,10 @@ export class AroundView {
       if (free) taken.push(p);
       this.shownSpots.push({ t, at });
       const level = levelOf(t.d.score);
-      const label = `${t.own ? 'Hier' : t.name}: ${weatherText(t.d.code)}, ${int(t.d.max)}°, ${LEVELS[level]}`;
+      const label = `${t.own ? 'Hier' : t.name}: ${weatherText(t.d.code)}${isGusty(t.d.gust) ? ', starke Böen' : ''}, ${int(t.d.max)}°, ${LEVELS[level]}`;
       const size = free ? PILL : [30, 30];
       L.marker(at, { alt: label, title: label, riseOnHover: true, zIndexOffset: free ? 1000 : 0,
-        icon: L.divIcon({ className: `${free ? 'spot' : 'spot-dot'} lv${level}${idOf(t) === this.chosen ? ' is-on' : ''}`, html: free ? `${icon(t.d.code)}<b>${int(t.d.max)}°</b>` : '<i></i>', iconSize: size, iconAnchor: [size[0] / 2, size[1] / 2 + (t.own ? 30 : 0)] }) })
+        icon: L.divIcon({ className: `${free ? 'spot' : 'spot-dot'} lv${level}${idOf(t) === this.chosen ? ' is-on' : ''}`, html: free ? `${icon(t.d.code, true, '', t.d.gust)}<b>${int(t.d.max)}°</b>` : '<i></i>', iconSize: size, iconAnchor: [size[0] / 2, size[1] / 2 + (t.own ? 30 : 0)] }) })
         .on('click', () => this.select(t)).addTo(this.spots);
     }
   }
@@ -298,6 +298,6 @@ export class AroundView {
     else if (e.data.towns.length < 4) html = `<p class="notice">${e.data.towns.length === 1 ? 'Hier kennt die App keine anderen Orte' : 'Hier gibt es nur wenige Orte'}. Wähle ein größeres Gebiet.</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('#around-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. „Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30°, Sturm und Gewitter. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.`;
+    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. „Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30° und Wind; ab ${STRONG_GUST} km/h Böen (Windlinien am Symbol) oder mit Gewitter höchstens „mittel“. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.`;
   }
 }

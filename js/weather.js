@@ -58,10 +58,17 @@ const ART = {
   hail: () => LOW + flake(15, 37) + BOLT + flake(35, 37),
 };
 
-export function icon(code, isDay = true, cls = '') {
+/** Starke Böen ab dem angezeigten Wert 60 km/h */
+export const STRONG_GUST = 60;
+export const isGusty = (gust) => Math.round(gust ?? 0) >= STRONG_GUST;
+const GUST = '<path class="i-gust" d="M5 41h33a3.400 3.400 0 1 0-3.400-3.400M13 46h17"/>';
+
+/** gust: Böen in km/h, ab 60 stehen Windlinien unter dem etwas kleineren Symbol */
+export function icon(code, isDay = true, cls = '', gust = null) {
   const art = ART[CODES[code]?.[1]];
   const body = art ? art(isDay) : '<path class="i-fog" d="M18 24h12"/>';
-  return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}">${body}</svg>`;
+  const windy = isGusty(gust);
+  return `<svg class="wx ${cls}" viewBox="0 0 48 48" role="img" aria-label="${weatherText(code)}${windy ? ', starke Böen' : ''}">${windy ? `<g transform="translate(6 2.5) scale(.74)">${body}</g>${GUST}` : body}</svg>`;
 }
 
 /** UV-Index in Worten, Stufen der Weltgesundheitsorganisation */

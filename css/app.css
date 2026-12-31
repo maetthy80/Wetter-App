@@ -294,6 +294,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .i-rain { stroke: var(--drop); stroke-width: 3; stroke-linecap: round; }
 .i-snow { fill: var(--snow); }
 .i-ice { fill: none; stroke: var(--snow); stroke-width: 2.4; stroke-linecap: round; }
+.i-gust { fill: none; stroke: var(--warm); stroke-width: 3.400; stroke-linecap: round; }
 .i-fog { fill: none; stroke: var(--cloud); stroke-width: 3.500; stroke-linecap: round; }
 .i-bolt { fill: var(--bolt); }
 .arrow { width: .75em; height: .75em; margin-right: .2em; fill: currentColor; vertical-align: baseline; }

@@ -108,7 +108,7 @@ function daySymbol(hours, tz) {
   const inDay = (h) => inDaytime(h, tz);
   const awake = hours.filter(inDay);
   const code = dayCode(awake.length ? awake : hours);
-  return { code, wetNight: awake.length > 0 && code !== null && code < 51 && wetSum(hours.filter((h) => !inDay(h))) >= ENOUGH };
+  return { code, dayGust: max(values(awake.length ? awake : hours, 'gust')), wetNight: awake.length > 0 && code !== null && code < 51 && wetSum(hours.filter((h) => !inDay(h))) >= ENOUGH };
 }
 
 /** Die nächsten Tage ab "heute" am Ort. Vergangene und unvollständige Tage entfallen. */

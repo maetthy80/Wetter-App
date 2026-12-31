@@ -17,7 +17,7 @@ import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl }
 import { metForecastUrl, parseMet } from './met.js';
 import { fetchBackup, parseBackup } from './ski-backup.js';
 import { avalancheHtml, skiAreasHtml, skiBackupHtml, skiDayHtml, skiForm, skiHomeHtml, skiNote, skiRow } from './ski-view.js';
-import { icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
+import { STRONG_GUST, icon, isGusty, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { GERMANY, parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
 import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './around.js';
@@ -612,7 +612,7 @@ function renderHome(p) {
     const days = buildDays(e.data, now);
     if (c) {
       html += `<section class="card now" aria-label="Aktuelles Wetter">
-        ${icon(c.code, c.isDay, 'big')}
+        ${icon(c.code, c.isDay, 'big', c.gust)}
         <div><div class="temp">${int(c.temp)}°</div></div>
         <div class="desc"><strong>${weatherText(c.code)}</strong>${c.feels === null ? '' : `<br>gefühlt ${int(c.feels)}°`}</div>
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
@@ -630,7 +630,7 @@ function renderHome(p) {
       const row = (d, i) => `
         <li><a href="#/tag/${d.key}">
           <span class="d-name"><strong>${dayName(d.key, today)}</strong><small>${dayDate(d.key)}</small></span>
-          ${icon(d.code, true)}
+          ${icon(d.code, true, '', d.dayGust)}
           <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small>${d.wetNight ? '<small>nachts</small>' : ''}</span>
           <span class="d-min">${int(d.min)}°</span>
           <span><span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>${levels[i] ? dots(levels[i].level) : ''}</span>
@@ -640,7 +640,7 @@ function renderHome(p) {
       const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
-        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr.</p>
+        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr.${days.some((d) => isGusty(d.dayGust)) ? ` Windlinien darunter: Böen ab ${STRONG_GUST} km/h.` : ''}</p>
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
         ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
@@ -694,7 +694,7 @@ function hourMore(h, range) {
 /** Zweite Woche: vier Tagesabschnitte statt Stunden */
 function partsHtml(d, tz) {
   return `<table class="hours parts"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter</span></th><th scope="col">Min.</th><th scope="col">Max.</th><th scope="col" class="grp">Risiko</th><th scope="col">mm</th><th scope="col" class="grp">Böen</th></tr></thead><tbody>${
-    dayParts(d.hours, tz).map((x) => `<tr class="${rainClass(x.mm)}"><th scope="row">${x.name}<small>${x.from}–${x.to} Uhr</small></th><td class="ic">${icon(x.code, x.isDay)}</td>
+    dayParts(d.hours, tz).map((x) => `<tr class="${rainClass(x.mm)}"><th scope="row">${x.name}<small>${x.from}–${x.to} Uhr</small></th><td class="ic">${icon(x.code, x.isDay, '', x.gust)}</td>
       <td class="w">${int(x.min)}°</td><td class="t">${int(x.max)}°</td><td class="grp p">${x.prob === null ? '–' : `${int(x.prob)}<i>%</i>`}</td><td class="m">${mm(x.mm)}</td><td class="grp g${gustClass(x.gust)}">${int(x.gust)}</td></tr>`).join('')}</tbody></table>
     <p class="stand">So weit voraus gibt es nur einen groben Trend. Deshalb zeigt die App hier keine einzelnen Stunden. Böen in km/h.</p>`;
 }
@@ -741,7 +741,7 @@ function renderDay(p, key) {
             const open = openHours.has(h.t);
             return `<tr class="hour ${isNow ? 'is-now' : h.t < now ? 'past' : ''}${rainClass(h.mm)}${open ? ' open' : ''}"${isNow ? ' aria-current="time"' : ''} data-act="hour" data-t="${h.t}">
             <th scope="row"><button type="button" aria-expanded="${open}" aria-label="${labels[n]} Uhr, mehr Angaben">${labels[n]}</button>${twice ? `<small>${esc(tzShort(h.t, tz))}</small>` : ''}${isNow ? '<small>jetzt</small>' : ''}</th>
-            <td class="ic">${icon(h.code, h.isDay)}</td><td class="t">${int(h.temp)}°</td>
+            <td class="ic">${icon(h.code, h.isDay, '', h.gust)}</td><td class="t">${int(h.temp)}°</td>
             <td class="grp p">${h.prob === null ? '–' : `${int(h.prob)}<i>%</i>`}</td><td class="m">${mm(h.mm)}</td>
             <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>${
             open ? `<tr class="more-row"><td colspan="7">${hourMore(h, range(h.t))}</td></tr>` : ''}`;
