@@ -128,6 +128,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   (CAP-XML mit Polygonen), ohne Schlüssel, rund 150 Länder, für Australien die Originale des BOM. Kein CORS (geprüft am 31.12.2026), daher `cloudflare/warnungen.js` als Zwischenstation (Cloudflare Worker, richtet
   der Nutzer ein, einzige Ausnahme von „kein Server“). Regeln: Server verlinken, amtliche Quelle nennen, nichts verändern. Ersetzte Meldungen (`references`) bleiben in der Liste und müssen aussortiert werden.
   Küstenwarnungen gelten auf See, das Gebiet beginnt knapp vor Ulladulla (0,8 km).
+  Zwischenstation vom Nutzer am 31.12.2026 als nicht smart abgelehnt, nicht ohne neue Zusage einbauen. Andere Wege geprüft am 31.12.2026: Pirate Weather (laut eigener Doku keine australischen Warnungen), GitHub-Zeitplan
+  (Läufe oft stundenlang verspätet), Xweather (CORS frei, BOM dabei, kostenloser Zugang aber nur zum Testen), WMO SWIC (kein CORS, robots sperrt), Queensland (seit Februar 2026 alt), MeteoAlarm (nur Europa, Token). Übrig: KDE
+  um CORS bitten, oder OpenWeather One Call (CORS frei, nennt BOM als Quelle, ODbL, 1.000 Abrufe am Tag frei, eigener Schlüssel nötig, der nur auf dem Gerät liegen dürfte; Lieferung für Australien ungeprüft).
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
