@@ -827,6 +827,27 @@ const tests = {
     const l = await list(); assert.deepEqual(l.map((x) => x.id), ['gps', 'neu1', 'neu2']); assert.equal(l[0].name, 'Stadt Kassel'); assert.equal(l[0].elev, 170); await p.done();
   },
 
+  async 'Neue Fassung: offene App lädt sich beim Zurückkehren selbst neu'(b) {
+    const server = await H.serve();
+    try {
+      const p = await open(b, server.url, { context: { serviceWorkers: 'allow' } });
+      let loads = 0; p.on('load', () => { loads++; }); const loaded = async (n) => { for (let i = 0; i < 50 && loads < n; i++) await p.waitForTimeout(100); assert.equal(loads, n, `${n}-mal neu geladen`); };
+      const back = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await p.waitForSelector('.days'); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(600);
+      const now = Number(/Fassung (\d+)/.exec(await p.text('#version'))[1]);
+      await back(); await p.waitForTimeout(500); assert.equal(loads, 0, 'ohne neue Fassung kein Neuladen');
+      const next = (n) => { server.patch = (f, text) => text.replace(`shell-v${now}`, `shell-v${n}`).replace(`VERSION = ${now};`, `VERSION = ${n};`); };
+      // Zurück in der App: sofort neu, der offene Tag bleibt
+      await p.locator('.days a').nth(1).click(); await p.waitForSelector('#view-day .hours');
+      next(now + 1); await back(); await loaded(1); await p.waitForSelector('#view-day .hours'); assert.match(await p.evaluate(() => location.hash), /tag\/2026-12-26/);
+      await p.waitForTimeout(600); assert.equal(loads, 1, 'nur einmal'); await p.click('[data-nav=home]'); await p.sees('#version', `Fassung ${now + 1}`);
+      // Beim Tippen nicht dazwischenfunken
+      await p.evaluate(() => navigator.serviceWorker.ready); await p.click('[data-nav=places]'); await p.click('#q'); next(now + 2); await back(); await p.waitForTimeout(1200); assert.equal(loads, 1);
+      await p.evaluate(() => document.activeElement.blur()); await back(); await loaded(2); await p.waitForTimeout(600); assert.equal(loads, 2);
+      await p.done();
+    } finally { server.close(); }
+  },
+
   async 'App startet ohne Netz aus dem Speicher'(b, url) {
     const p = await open(b, url, { context: { serviceWorkers: 'allow' } });
     await p.waitForSelector('.days');

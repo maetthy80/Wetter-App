@@ -716,3 +716,8 @@ test('Windzeichen am Symbol: Linien ab 45, Windsack ab 65 km/h Böen, am Tag nur
   const at = (gustAt) => { const now = sec('2026-12-24T23:00:00Z'); const hours = Array.from({ length: 24 }, (_, i) => ({ t: now + i * 3600, temp: 5, code: 0, mm: 0, prob: 0, gust: i === gustAt ? 80 : 20, isDay: true })); return buildDays({ tz: 'Europe/Berlin', hours }, now)[0]; };
   assert.equal(at(3).dayGust, 20, 'nachts zählt nicht'); assert.equal(at(3).gust, 80); assert.equal(at(12).dayGust, 80);
 });
+
+test('Fassung in app.js und sw.js stimmen überein', () => {
+  const at = (f, re) => re.exec(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))[1];
+  assert.equal(at('js/app.js', /const VERSION = (\d+);/), at('sw.js', /shell-v(\d+)'/));
+});

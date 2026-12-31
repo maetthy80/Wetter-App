@@ -23,6 +23,10 @@ import { WindView } from './wind-view.js';
 import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './around.js';
 import { AroundView } from './around-view.js';
 
+/** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
+const VERSION = 37;
+const VERSION_DATE = '31.12.2026';
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const int = (v) => (v === null || v === undefined ? '–' : String(Math.round(v) || 0).replace('-', '−'));
@@ -574,6 +578,7 @@ const SOURCES = `<footer class="sources">
   <p>Skiwetter bei Ausfall von Open-Meteo: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0) und Deutscher Wetterdienst</p>
   <p>Lawinenstufen: Lawinenwarndienste der österreichischen Bundesländer, über <a href="https://avalanche.report/" target="_blank" rel="noopener">avalanche.report</a> (CC BY 4.0, gekürzt) · Skigebiete: <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap</a> aus OpenStreetMap (ODbL)</p>
   <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
+  <p id="version">App-Fassung ${VERSION} vom ${VERSION_DATE}</p>
 </footer>`;
 
 /** Zusatzinhalte dürfen nie Warnungen oder Vorhersage mitreißen: Bei einem Fehler entfallen nur sie selbst. */
@@ -1006,4 +1011,27 @@ addEventListener('pageshow', (ev) => { if (ev.persisted) { render(); refresh(); 
   followGps();
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+// Neue Fassung: Eine App, die im Hintergrund offen bleibt, lädt sonst nie neu. Beim Zurückkehren nachsehen und dann neu laden,
+// aber nicht mitten im Lesen oder Tippen: nur kurz nach dem Öffnen oder solange die App verdeckt ist.
+let shownAt = Date.now();
+let updateReady = false;
+function applyUpdate() {
+  if (!updateReady || document.activeElement?.matches('input, select')) return;
+  if (document.hidden || Date.now() - shownAt < 15000) { updateReady = false; location.reload(); }
+}
+if ('serviceWorker' in navigator) {
+  const worker = navigator.serviceWorker;
+  const registered = worker.register('./sw.js').catch(() => null);
+  worker.addEventListener('controllerchange', async () => {
+    // Läuft hier schon die neue Fassung (frisch geöffnet), ist nichts zu tun. Je neuer Fassung höchstens einmal neu laden
+    // Die alte kann noch kurz gespeichert sein, deshalb zählt die höchste Nummer
+    const newest = Math.max(0, ...(await caches.keys().catch(() => [])).map((k) => Number(/^wetter-app-shell-v(\d+)$/.exec(k)?.[1] ?? 0)));
+    if (newest <= VERSION) return;
+    try { if (Number(sessionStorage.getItem('wetter-app:updated')) === newest) return; sessionStorage.setItem('wetter-app:updated', newest); } catch { return; }
+    updateReady = true;
+    applyUpdate();
+  });
+  const look = () => registered.then((r) => r?.update()).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { shownAt = Date.now(); look(); } applyUpdate(); });
+  setInterval(() => { if (!document.hidden) look(); }, 3600000);
+}

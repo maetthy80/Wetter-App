@@ -52,7 +52,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 
 ## Aufbau und Erkenntnisse
 - `js/` Module ohne Build-Schritt, `vendor/leaflet/` lokal eingebunden (1.9.4), `sw.js` hält nur die App
-  selbst offline bereit. Neue Dateien dort in `FILES` eintragen und die Nummer in `CACHE` erhöhen.
+  selbst offline bereit. Neue Dateien dort in `FILES` eintragen und die Nummer in `CACHE` erhöhen,
+  dieselbe Nummer samt Datum in `VERSION` (`js/app.js`), sie steht unten auf der Startseite. Eine im Hintergrund offene App lud sich bis Fassung 36 nie neu (Rückmeldung vom 31.12.2026); seitdem
+  sieht sie beim Zurückkehren nach (`applyUpdate`) und lädt neu, aber nicht mitten im Lesen oder Tippen.
 - CORS geprüft am 25.12.2026 im Browser: alle Dienste und die OSM-Kacheln sind freigegeben.
 - Radar: Ohne `last_date` endet die Antwort nach +1 Stunde. `source` nennt den Messzeitpunkt; Bilder
   danach sind Vorhersage. Ganzzahlige Rasterkoordinaten liegen in der Pixelmitte.
