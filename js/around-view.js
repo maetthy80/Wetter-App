@@ -1,6 +1,6 @@
 // Seite "Umgebung": Karte mit dem Wetter an vielen Orten und die Antwort auf "Wo ist es am schönsten?".
 import { LEVELS, SCOPES, WISHES, answer, distanceKm, levelOf, lonNear, ranking, wayTo } from './around.js';
-import { NO_MAP, RETRY, TILES_FAILED, createMap } from './map.js';
+import { LOCATE, NO_MAP, RETRY, TILES_FAILED, createMap, esc, placeMarks } from './map.js';
 import { regionName } from './places.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
@@ -8,7 +8,6 @@ import { GUSTS, gustKey, gustLevel, gustText, icon, weatherText } from './weathe
 
 const TOP = 10; // Zeilen der Rangliste
 const PILL = [62, 36]; // Platz für Symbol und Temperatur in Bildpunkten
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const int = (v) => (Number.isFinite(v) ? String(Math.round(v) || 0).replace('-', '−') : '–');
 const nf1 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
@@ -24,7 +23,6 @@ const TAP = 44; // so weit daneben (Bildpunkte) darf man tippen
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const EXPAND = svg('M4 9.500V4h5.500M20 9.500V4h-5.500M4 14.500V20h5.500M20 14.500V20h-5.500');
 const SHRINK = svg('M9.500 4v5.500H4M14.500 4v5.500H20M9.500 20v-5.500H4M14.500 20v-5.500H20');
-const LOCATE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2.500V6M12 18v3.500M2.500 12H6M18 12h3.500"/></svg>';
 
 export class AroundView {
   /** onScope: anderes Gebiet laden, onOpen: Ort speichern und Vorhersage öffnen, onFull: Vollbild an oder aus,
@@ -201,21 +199,7 @@ export class AroundView {
 
   /** Marken für den gewählten Ort und den eigenen Standort, beide mit Namen. Liefert die Plätze, die sie belegen */
   putMe() {
-    const { place, me } = this;
-    const here = place.id === 'gps' || (me && distanceKm(place, me) < 1);
-    const marks = [{ ...place, name: here ? 'Du' : place.name, cls: here ? 'pin is-me' : 'pin' }];
-    if (me && distanceKm(place, me) >= 1) marks.push({ ...me, name: 'Du', cls: 'pin is-me' });
-    const spots = marks.map((m) => L.latLng(m.lat, lonNear(m.lon, place.lon)));
-    if (marks[1]) {
-      // Dicht beieinander steht "Du" neben der Marke, sonst verdecken sich die Namen
-      const [a, b] = spots.map((at) => this.map.latLngToLayerPoint(at));
-      if (a.distanceTo(b) < 80) marks[1].cls += b.x < a.x ? ' at-left' : ' at-right';
-    }
-    return marks.map((m, i) => {
-      const at = spots[i];
-      L.marker(at, { interactive: false, keyboard: false, zIndexOffset: 2000 + 1000 * i, icon: L.divIcon({ className: m.cls, html: `<span>${esc(m.name)}</span>`, iconSize: [18, 18] }) }).addTo(this.spots);
-      return this.map.latLngToLayerPoint(at).add([0, 14]);
-    });
+    return placeMarks(this.map, this.spots, this.place, this.me).map((at) => this.map.latLngToLayerPoint(at).add([0, 14]));
   }
 
   /** Eigenen Standort holen. Ohne Tippen (asked = false) nur, wenn der Zugriff schon erlaubt ist, höchstens alle 5 Minuten */

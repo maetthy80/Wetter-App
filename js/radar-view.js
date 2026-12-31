@@ -1,5 +1,6 @@
 // Regenradar auf der Karte mit Zeitregler.
-import { NO_MAP, PAUSE, PLAY, RELOAD, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
+import { distanceKm, wayTo } from './around.js';
+import { LOCATE, NO_MAP, PAUSE, PLAY, RELOAD, RETRY, TILES_FAILED, calm, createMap, esc, placeMarks } from './map.js';
 import { buildLookup, outline } from './projection.js';
 import { lookupFor } from './radar-abroad.js';
 import { SCALE, paint, toMmPerHour, valueAt } from './radar-data.js';
@@ -13,10 +14,11 @@ const HOLD_MS = 1000; // Pause am Ende, bevor es von vorn beginnt
 const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export class RadarView {
-  constructor(root, { onRetry }) {
+  /** locate(gefragt): eigener Standort oder null, onMe: Radar und Vorhersage am eigenen Standort zeigen */
+  constructor(root, { onRetry, locate, onMe }) {
     root.innerHTML = `
       <div class="map-box"><div class="map" role="region" aria-label="Karte mit Regenradar"></div>
-        <div class="map-tools radar-tools"><button type="button" id="radar-reload" aria-label="Radar aktualisieren">${RELOAD}</button></div>
+        <div class="map-tools radar-tools"><button type="button" id="radar-reload" aria-label="Radar aktualisieren">${RELOAD}</button><button type="button" id="radar-me" aria-label="Meinen Standort zeigen">${LOCATE}</button></div>
         <p id="radar-toast" role="status"></p></div>
       <div class="radar-panel">
         <div id="radar-msg" role="status"></div>
@@ -34,6 +36,8 @@ export class RadarView {
     this.$ = (id) => root.querySelector(`#${id}`);
     this.root = root;
     this.onRetry = onRetry;
+    this.locate = locate;
+    this.me = null; // eigener Standort, bleibt auf dem Gerät
     this.slider = this.$('radar-slider');
     this.data = null;
     this.place = null;
@@ -41,13 +45,16 @@ export class RadarView {
     this.slider.addEventListener('input', () => { this.stop(); this.show(Number(this.slider.value)); });
     this.$('radar-play').addEventListener('click', () => (this.playing ? this.stop() : this.play()));
     this.$('radar-reload').addEventListener('click', () => this.reload());
+    this.$('radar-me').addEventListener('click', () => this.findMe(true));
+    this.$('radar-toast').addEventListener('click', (e) => { if (e.target.closest('button')) { this.toast(''); onMe(this.me); } });
     this.$('radar-msg').addEventListener('click', (e) => { if (e.target.closest('button')) this.onRetry(); });
   }
 
   initMap() {
     if (this.map) return;
     this.map = createMap(this.root.querySelector('.map'), null,
-      (failed) => { this.tilesFailed = failed; this.message(); });
+      (failed) => { this.tilesFailed = failed; this.message(); }).on('zoomend', () => this.putMarks());
+    this.marks = L.layerGroup().addTo(this.map);
     this.canvas = document.createElement('canvas');
   }
 
@@ -75,8 +82,7 @@ export class RadarView {
       this.selected = null;
       this.stop();
       this.map.setView([place.lat, place.lon], 8, { animate: false });
-      this.marker?.remove();
-      this.marker = pin(this.map, place);
+      this.putMarks();
     }
     if ((entry?.data ?? null) !== this.data) this.setData(entry?.data ?? null);
     this.message();
@@ -84,6 +90,52 @@ export class RadarView {
     this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr, neue Bilder alle ${abroad ? 10 : 5} Minuten.` : '';
     if (this.asked && !entry?.loading) this.answer();
     requestAnimationFrame(() => this.map.invalidateSize());
+    this.findMe(false);
+  }
+
+  putMarks() {
+    if (!this.place || !this.map._loaded) return;
+    this.marks.clearLayers();
+    placeMarks(this.map, this.marks, this.place, this.me);
+  }
+
+  /** Eigenen Standort holen. Ohne Tippen (asked = false) nur, wenn der Zugriff schon erlaubt ist, höchstens alle 5 Minuten */
+  async findMe(asked) {
+    const now = nowSec();
+    if (this.finding || (!asked && now - (this.triedAt ?? -Infinity) < 300)) return;
+    this.triedAt = now;
+    this.finding = true;
+    if (asked) this.$('radar-me').classList.add('is-busy');
+    const me = await this.locate(asked);
+    this.finding = false;
+    this.$('radar-me').classList.remove('is-busy');
+    if (!me) return;
+    this.me = me;
+    this.putMarks();
+    if (asked) this.showMe();
+  }
+
+  showMe() {
+    const { me, place, lookup } = this;
+    const km = distanceKm(place, me);
+    const name = place.id === 'gps' ? 'der letzten Stelle' : place.name;
+    const far = `Du bist ${Math.round(km)} km ${wayTo(place, me)} von ${esc(name)}`;
+    const b = this.data && lookup.bounds;
+    // Außerhalb des geladenen Radarbilds wäre "kein Regen" zu sehen, obwohl die App dort nichts weiß
+    if (b ? me.lat < b.south || me.lat > b.north || me.lon < b.west || me.lon > b.east : km > 100) {
+      this.toast(`${far}, außerhalb dieses Radarbilds. <button type="button" class="link">Radar an meinem Standort zeigen</button>`, 15000);
+      return;
+    }
+    if (this.map.getBounds().contains(me)) this.map.panInside(me, { padding: [60, 60], animate: false });
+    else this.map.fitBounds(this.map.getBounds().extend(me), { animate: false });
+    this.toast(km < 1 ? 'Du bist hier.' : `${far}.`);
+  }
+
+  /** Kurze Antwort oben in der Karte, html muss schon entschärft sein */
+  toast(html, ms = 4000) {
+    this.$('radar-toast').innerHTML = html;
+    clearTimeout(this.toastTimer);
+    if (html) this.toastTimer = setTimeout(() => this.toast(''), ms);
   }
 
   /** Zum neuesten Bild springen: Ein vorher gewähltes älteres sähe nach dem Zurückkehren wie ein veraltetes Radar aus */
@@ -96,7 +148,7 @@ export class RadarView {
   /** Von Hand aktualisieren. Wer mehrmals tippt, löst höchstens alle 15 Sekunden eine Abfrage aus */
   reload() {
     this.latest();
-    this.$('radar-toast').textContent = '';
+    this.toast('');
     this.asked = { base: this.data?.base };
     const e = this.entry;
     if (e?.at && !e.error && !e.loading && nowSec() - e.at < 15) this.answer(); else this.onRetry();
@@ -107,10 +159,7 @@ export class RadarView {
     const { base } = this.asked;
     this.asked = null;
     if (!this.data || this.entry.error) return;
-    const toast = this.$('radar-toast');
-    toast.textContent = this.data.base === base ? `Noch kein neueres Bild als ${time(base, this.tz)} Uhr` : `Neues Bild: ${time(this.data.base, this.tz)} Uhr`;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { toast.textContent = ''; }, 4000);
+    this.toast(this.data.base === base ? `Noch kein neueres Bild als ${time(base, this.tz)} Uhr` : `Neues Bild: ${time(this.data.base, this.tz)} Uhr`);
   }
 
   setData(data) {

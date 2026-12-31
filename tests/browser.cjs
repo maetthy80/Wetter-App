@@ -254,6 +254,24 @@ const tests = {
     await p.done();
   },
 
+  async 'Radar: eigener Standort, nah, weit weg und nicht erlaubt'(b, url) {
+    const gps = (latitude, longitude) => ({ geolocation: { latitude, longitude }, permissions: ['geolocation'] });
+    const p = await open(b, url, { width: 320, hash: '#/radar', context: gps(51.4, 9.7) }); const pins = () => p.locator('#view-radar .pin').allInnerTexts();
+    await p.sees('#radar-kind', 'letzte Messung'); await p.waitForSelector('#view-radar .pin.is-me'); assert.deepEqual(await pins(), ['Kassel', 'Du'], 'erlaubt: ohne Tippen');
+    const [ks, me] = await Promise.all([0, 1].map((i) => p.locator('#view-radar .pin').nth(i).boundingBox())); assert.ok(me.y < ks.y && me.x > ks.x, 'liegt nordöstlich');
+    await p.click('#radar-me'); await p.sees('#radar-toast', 'nordöstlich von Kassel'); assert.equal(await p.locator('#radar-toast button').count(), 0);
+    assert.doesNotMatch(await p.evaluate(() => JSON.stringify(localStorage)), /51\.4,|"lat":51\.4/, 'nicht gespeichert');
+    // Am Ausschnittsrand, aber noch im Radarbild: Karte wird weiter
+    await p.context().setGeolocation({ latitude: 50.6, longitude: 9.5 }); await p.waitForTimeout(5200); await p.click('#radar-me'); await p.sees('#radar-toast', 'südlich von Kassel');
+    const m = await p.locator('#view-radar .pin.is-me').boundingBox(); const box = await p.locator('#view-radar .map').boundingBox(); assert.ok(m.y > box.y && m.y + m.height < box.y + box.height && m.x > box.x, 'im Bild');
+    // Weit weg: klare Aussage statt leerer Karte, ein Knopf wechselt dorthin
+    await p.context().setGeolocation({ latitude: 48.14, longitude: 11.58 }); await p.waitForTimeout(5200); await p.click('#radar-me'); await p.sees('#radar-toast', 'außerhalb dieses Radarbilds');
+    await p.click('#radar-toast button'); await p.sees('#top', '◎'); await p.waitForFunction(() => document.querySelectorAll('#view-radar .pin').length === 1); assert.deepEqual(await pins(), ['Du']); assert.equal(await p.evaluate(() => location.hash), '#/radar'); assert.equal(await p.text('#radar-toast'), '');
+    await p.done();
+    const no = await open(b, url, { hash: '#/radar' }); await no.sees('#radar-kind', 'letzte Messung'); assert.deepEqual(await no.locator('#view-radar .pin').allInnerTexts(), ['Kassel']); assert.equal(await no.locator('.sr.toast').count(), 0);
+    await no.click('#radar-me'); await no.sees('.sr.toast', 'nicht erlaubt'); await no.done();
+  },
+
   async 'Tageswechsel um Mitternacht bei offener App'(b, url) {
     const p = await open(b, url, { now: Date.parse('2026-12-25T22:58:00Z'), clock: 'install' });
     await p.sees('.days li:first-child', '25.12.');

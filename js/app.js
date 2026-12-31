@@ -24,7 +24,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 40;
+const VERSION = 41;
 const VERSION_DATE = '31.12.2026';
 
 const $ = (id) => document.getElementById(id);
@@ -484,7 +484,7 @@ function render() {
   if (r.view === 'ski') renderSki(p, r.day);
   if (r.view === 'places') renderPlaces();
   if (r.view === 'radar') {
-    radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true) });
+    radarView ??= new RadarView($('view-radar'), { onRetry: () => radar.load(active(), true), locate, onMe: (me) => { setGps(me); render(); refresh(); } });
     radarView.update(p, radar.get(p), tzOf(p), !hasDwdRadar(p));
   }
   if (r.view === 'around') {
@@ -859,9 +859,10 @@ async function runSearch() {
   renderPlaces();
 }
 
-const position = () => new Promise((ok, no) => {
+/** fresh: Wer selbst tippt, bekommt den aktuellen Standort, sonst genügt einer von vor höchstens 5 Minuten */
+const position = (fresh) => new Promise((ok, no) => {
   if (!navigator.geolocation) no(new Error('Dieses Gerät unterstützt keine Standortbestimmung.'));
-  else navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 });
+  else navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: false, timeout: 15000, maximumAge: fresh ? 5000 : 5 * 60000 });
 });
 const gpsError = (e) => ({
   1: 'Der Zugriff auf den Standort ist nicht erlaubt. Bitte in den Einstellungen des Handys für diesen Browser oder diese App freigeben, oder den Ort suchen.',
@@ -873,7 +874,7 @@ const gpsError = (e) => ({
 async function locate(asked) {
   try {
     if (!asked && (await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return null;
-    return rough((await position()).coords);
+    return rough((await position(asked)).coords);
   } catch (e) { if (asked) toast(gpsError(e)); return null; }
 }
 
@@ -890,7 +891,7 @@ async function useGps() {
 }
 
 async function updateGps(asked) {
-  const { coords } = await position();
+  const { coords } = await position(asked);
   // Das kann Sekunden dauern. Wurde inzwischen ein anderer Ort gewählt oder "Mein Standort" gelöscht, bleibt es dabei.
   if (!asked && active()?.id !== 'gps') return;
   setGps(rough(coords));

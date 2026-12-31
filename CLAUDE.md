@@ -127,7 +127,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Umgebung (`js/around.js`, `js/around-view.js`): eine Open-Meteo-Abfrage für alle Orte zusammen, aber jeder Ort zählt als eigener Abruf (höchstens 15 bis 31, vorher waren es dem Nutzer zu viele Punkte). Deshalb nur laden, wenn die Seite
   offen ist, 3 Stunden behalten und die Zahl der Orte nicht erhöhen. Die Bewertung (`score`) ist eine Faustregel der App: Sonnenanteil und Trockenheit, Abzug für Kälte, Hitze, Wind; mit Gewitter
   oder Böen ab 45 km/h nie „schön“, mit Sturmböen ab 65 immer „schlecht“ (Wunsch vom 31.12.2026). Es zählen die Stunden von 7 bis 20 Uhr, heute nur die übrigen, ab 18 Uhr beginnt die Auswahl mit morgen. Läuft immer über Open-Meteo, auch wenn sonst der DWD gewählt ist.
-- Standort auf der Umgebungskarte (`findMe`, `locate`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
+- Standort auf der Umgebungskarte und dem Radar (Radar: Rückmeldung vom 31.12.2026; `findMe`, `locate`, `placeMarks` in `js/map.js`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
+  Liegt er außerhalb des Radarausschnitts (100 km um den Ort), sagt das Radar das und bietet an, zum eigenen Standort zu wechseln.
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
 - Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
   Mit einer echten Antwort geprüft am 31.12.2026 (Ulladulla, 150 km, 21 Orte).

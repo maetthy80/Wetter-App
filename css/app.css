@@ -363,8 +363,8 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
 .leaflet-touch .leaflet-bar a, .leaflet-bar a { width: 2.75rem; height: 2.75rem; line-height: 2.75rem; background: var(--card); color: var(--text); border-color: var(--line); }
 .radar-tools { top: .6rem; } .radar-tools button:active { transform: scale(.95); }
-.radar-tools .is-busy svg { animation: turn 1s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .radar-tools .is-busy svg { animation: none; } }
+.radar-tools #radar-reload.is-busy svg { animation: turn 1s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .radar-tools #radar-reload.is-busy svg { animation: none; } }
 #radar-toast { position: absolute; z-index: 1; top: .6rem; right: 4rem; max-width: calc(100% - 8.500rem); margin: 0; padding: .55rem .8rem; border-radius: .75rem; background: var(--card); color: var(--text); box-shadow: 0 1px 4px #0006; font-size: .9rem; }
 #radar-toast:empty { display: none; }
 .radar-layer { opacity: .9; }
