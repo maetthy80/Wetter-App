@@ -2,7 +2,7 @@
 // Jeder Ort zählt beim Dienst als eigener Abruf (10.000 am Tag), deshalb wenige Orte und höchstens alle drei Stunden laden.
 import { dayCode, inDaytime, parseForecast } from './forecast.js';
 import { dayKey } from './time.js';
-import { STORM_GUST, STRONG_GUST, gustLevel } from './weather.js';
+import { GUSTS, gustLevel } from './weather.js';
 import { TOWN_TILES } from './town-tiles.js';
 
 const RAD = Math.PI / 180;
@@ -102,7 +102,7 @@ export function score({ sun, light, mm, wet, max: top, gust, storm }) {
   const rain = Math.min(1, Math.max(mm / 8, wet * 1.5));
   // Böen: ab 30 km/h etwas Abzug, ab 45 höchstens "mittel", Sturmböen ab 65 immer "schlecht" (Wunsch vom 31.12.2026)
   const v = Math.round(gust ?? 0);
-  const wind = [Math.max(0, (v - 30) * 0.8), 36 + (v - STRONG_GUST) * 0.8, Math.min(90, 66 + (v - STORM_GUST) * 0.6)][gustLevel(gust)];
+  const wind = [0, (v - GUSTS[0]) * 0.8, 36 + (v - GUSTS[1]) * 0.8, Math.min(90, 66 + (v - GUSTS[2]) * 0.6)][gustLevel(gust)];
   const minus = Math.min(20, Math.max(0, (5 - top) * 1.5)) + Math.min(45, Math.max(0, (top - 30) * 4)) + wind + (storm ? 36 : 0); // mit Gewitter oder Eisregen nie "schön"
   return Math.round(Math.max(0, 55 * shine + 45 * (1 - rain) - minus));
 }

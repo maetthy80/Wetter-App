@@ -295,6 +295,8 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .i-snow { fill: var(--snow); }
 .i-ice { fill: none; stroke: var(--snow); stroke-width: 2.4; stroke-linecap: round; }
 .i-storm { fill: var(--storm); } .i-sock { fill: var(--sock); } .i-pole { stroke: var(--muted); stroke-width: 2.500; stroke-linecap: round; }
+.i-breeze { fill: none; stroke: var(--muted); stroke-width: 2.800; stroke-linecap: round; opacity: .75; }
+.gust-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .6rem; } .gust-key > span { display: inline-flex; align-items: center; gap: .25rem; } .gust-key svg { width: 1.9rem; height: .75rem; }
 .i-gust { fill: none; stroke: var(--warm); stroke-width: 3.400; stroke-linecap: round; }
 .i-fog { fill: none; stroke: var(--cloud); stroke-width: 3.500; stroke-linecap: round; }
 .i-bolt { fill: var(--bolt); }

@@ -708,11 +708,11 @@ test('Umgebung: Orte wählen, bewerten, antworten', async () => {
   assert.throws(() => shrinkAround(json.slice(1), sel, now)); assert.throws(() => parseAround({ towns: [] }));
 });
 
-test('Windzeichen am Symbol: Linien ab 45, Windsack ab 65 km/h Böen, am Tag nur von 7 bis 20 Uhr', () => {
-  const sign = (gust, code = 0) => { const x = icon(code, true, '', gust); return (x.includes('i-gust') ? 1 : 0) + (x.includes('i-storm') ? 2 : 0); };
-  for (const code of [0, 3, 65, 95, 180, null]) assert.deepEqual([null, 44.4, 44.6, 64.4, 65, 187].map((g) => sign(g, code)), [0, 0, 1, 1, 2, 2]);
-  assert.deepEqual([44, 45, 65, 90, 105, 120].map(gustText), ['', 'starke Böen', 'Sturmböen', 'schwere Sturmböen', 'orkanartige Böen', 'Orkanböen']);
-  assert.match(icon(0, true, '', 80), /aria-label="Klar, Sturmböen"/); assert.equal(gustKey([20, null]), ''); assert.match(gustKey([50]), /^Windlinien[^.]*45 km\/h\.$/); assert.match(gustKey([50, 70]), /Windlinien.*Windsack/);
+test('Windzeichen am Symbol: drei Stufen ab 30, 45 und 65 km/h Böen, am Tag nur von 7 bis 20 Uhr', () => {
+  const sign = (gust, code = 0) => ['i-breeze', 'i-gust', 'i-storm'].map((c, i) => (icon(code, true, '', gust).includes(c) ? i + 1 : 0)).join('');
+  for (const code of [0, 3, 65, 95, 180, null]) assert.deepEqual([null, 29.4, 29.6, 44.4, 44.6, 64.4, 65, 187].map((g) => sign(g, code)), ['000', '000', '100', '100', '020', '020', '003', '003']);
+  assert.deepEqual([29, 30, 45, 65, 90, 105, 120].map(gustText), ['', 'windig', 'starke Böen', 'Sturmböen', 'schwere Sturmböen', 'orkanartige Böen', 'Orkanböen']);
+  assert.match(icon(0, true, '', 80), /aria-label="Klar, Sturmböen"/); for (const v of ['ab 30', 'ab 45', 'ab 65']) assert.ok(gustKey.includes(v));
   const at = (gustAt) => { const now = sec('2026-12-24T23:00:00Z'); const hours = Array.from({ length: 24 }, (_, i) => ({ t: now + i * 3600, temp: 5, code: 0, mm: 0, prob: 0, gust: i === gustAt ? 80 : 20, isDay: true })); return buildDays({ tz: 'Europe/Berlin', hours }, now)[0]; };
   assert.equal(at(3).dayGust, 20, 'nachts zählt nicht'); assert.equal(at(3).gust, 80); assert.equal(at(12).dayGust, 80);
 });

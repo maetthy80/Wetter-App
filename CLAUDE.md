@@ -85,8 +85,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Tagessymbol (`dayCode`, `daySymbol` in `js/forecast.js`, Wunsch vom 29.12.2026): gilt für 7 bis 20 Uhr, damit Regen in der Nacht keinen sonnigen Tag verdeckt. Regnet es nur nachts, steht „nachts“
   unter der Menge. Ist mindestens ein Drittel der hellen Stunden freundlich (Code 0 bis 2 zusammengezählt), zeigt
   das Symbol Sonne und Regen bzw. Sonne und Wolken. Gibt es mehr Sonnen- als Regenstunden, steht die Sonne groß vorn (eigene Codes 180 und 185, nur in `dayCode`); Gewitter, Schneeregen und gefrierender Regen am Tag behalten immer ihr eigenes Zeichen.
-- Windzeichen unter dem Wettersymbol (Wunsch vom 31.12.2026, `js/weather.js`): Linien ab 45 km/h Böen (`STRONG_GUST`; 60 war dem Nutzer viel zu spät, ab 40 stünde es an fast jedem zweiten Tag), roter Windsack
-  ab 65 (`STORM_GUST`, Sturmböen beim DWD). Überall per viertem Wert von `icon`; das Tagessymbol zählt nur Böen von 7 bis 20 Uhr (`dayGust`).
+- Windzeichen unter dem Wettersymbol (Wunsch vom 31.12.2026, `GUSTS` in `js/weather.js`): Böen ab 30 km/h eine graue Linie (kommt um Ulladulla an 7 von 10 Tagen vor, deshalb unauffällig lassen), ab 45 zwei
+  kräftige Linien (60 war dem Nutzer viel zu spät), ab 65 roter Windsack (Sturmböen beim DWD). Überall per viertem Wert von `icon`; das Tagessymbol zählt nur Böen von 7 bis 20 Uhr (`dayGust`).
   MET Norway liefert keine Böen, dort fehlt das Zeichen.
 - DWD-Vorhersage (`js/dwd.js`, MOSMIX über Bright Sky `/weather`): gilt für eine Station, gewählt nach
   Entfernung und Höhe (sonst Bergstation für Garmisch). Regenmengen sind

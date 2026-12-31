@@ -4,7 +4,7 @@ import { NO_MAP, RETRY, TILES_FAILED, createMap } from './map.js';
 import { regionName } from './places.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
-import { STORM_GUST, STRONG_GUST, gustLevel, gustText, icon, weatherText } from './weather.js';
+import { GUSTS, gustKey, gustLevel, gustText, icon, weatherText } from './weather.js';
 
 const TOP = 10; // Zeilen der Rangliste
 const PILL = [62, 36]; // Platz für Symbol und Temperatur in Bildpunkten
@@ -14,7 +14,7 @@ const nf1 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
 const sunText = (d) => (d.sun < 0.5 ? 'keine Sonne' : `${int(d.sun)} Std. Sonne`);
 const wetText = (d) => (d.mm < 0.1 ? 'trocken' : `${d.mm >= 9.95 ? int(d.mm) : nf1.format(d.mm)} mm`);
-const facts = (d, wish) => [sunText(d), wetText(d), ...(wish === 'calm' || gustLevel(d.gust) ? [`Böen ${int(d.gust)} km/h`] : [])].join(' · ');
+const facts = (d, wish) => [sunText(d), wetText(d), ...(wish === 'calm' || gustLevel(d.gust) > 1 ? [`Böen ${int(d.gust)} km/h`] : [])].join(' · ');
 const where = (own, t) => (t.own ? 'hier' : `${t.km < 10 ? nf1.format(t.km) : int(t.km)} km ${wayTo(own, t)}`);
 
 const hourNow = (tz) => Number(time(nowSec(), tz).slice(0, 2));
@@ -37,7 +37,7 @@ export class AroundView {
         <div class="map-switch" role="group" aria-label="Umkreis">${Object.entries(SCOPES).map(([k, s]) => `<button type="button" data-scope="${k}" aria-label="${s.km ? `${s.km} km` : 'Ganzes Land'}">${s.name}</button>`).join('')}</div>
         <div class="map-tools"><button type="button" data-tool="full"></button><button type="button" data-tool="me" aria-label="Meinen Standort zeigen">${LOCATE}</button></div>
         <div class="spot-info" role="status" hidden></div></div>
-      <p class="stand around-legend">${[2, 1, 0].map((l) => `<span><i class="lv${l}"></i>${LEVELS[l]}</span>`).join('')}<span>Ort antippen für mehr</span></p>
+      <p class="stand around-legend">${[2, 1, 0].map((l) => `<span><i class="lv${l}"></i>${LEVELS[l]}</span>`).join('')}<span>Ort antippen für mehr</span>${gustKey}</p>
       <div id="around-msg" role="status"></div>
       </div>
       <section id="around-best" hidden>
@@ -298,6 +298,6 @@ export class AroundView {
     else if (e.data.towns.length < 4) html = `<p class="notice">${e.data.towns.length === 1 ? 'Hier kennt die App keine anderen Orte' : 'Hier gibt es nur wenige Orte'}. Wähle ein größeres Gebiet.</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('#around-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. „Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30° und Wind; ab ${STRONG_GUST} km/h Böen (Windlinien am Symbol) oder mit Gewitter höchstens „mittel“, ab ${STORM_GUST} km/h (roter Windsack) „schlecht“. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.`;
+    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. „Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30° und Wind; ab ${GUSTS[1]} km/h Böen oder mit Gewitter höchstens „mittel“, ab ${GUSTS[2]} km/h „schlecht“. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.`;
   }
 }

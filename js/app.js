@@ -24,7 +24,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 37;
+const VERSION = 38;
 const VERSION_DATE = '31.12.2026';
 
 const $ = (id) => document.getElementById(id);
@@ -645,7 +645,7 @@ function renderHome(p) {
       const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
-        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr. ${gustKey(days.map((d) => d.dayGust))}</p>
+        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr. ${days.some((d) => gustLevel(d.dayGust)) ? gustKey : ''}</p>
         ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
         ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
@@ -705,7 +705,7 @@ function partsHtml(d, tz) {
 }
 
 const rainClass = (v) => (v === null || v < 0.1 ? '' : v < 1 ? ' r1' : v < 4 ? ' r2' : ' r3');
-const gustClass = (v) => ['', ' g1', ' g2'][gustLevel(v)];
+const gustClass = (v) => ['', '', ' g1', ' g2'][gustLevel(v)];
 
 function renderDay(p, key) {
   const now = nowSec();
