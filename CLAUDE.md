@@ -118,7 +118,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Standort auf der Umgebungskarte (`findMe`, `locate`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
 - Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
-  Am 30.12.2026 nur mit nachgestellten Antworten geprüft (Tageslimit erschöpft), das Format steht im Quelltext von Open-Meteo.
+  Mit einer echten Antwort geprüft am 31.12.2026 (Ulladulla, 150 km, 21 Orte).
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
