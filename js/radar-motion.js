@@ -4,7 +4,7 @@ import { levelColor, levelOf } from './radar-data.js';
 
 const BLOCK = 25; // Kantenlänge der Suchblöcke in km
 const REACH = 10; // größte Verschiebung je 5 Minuten in Rasterpunkten (etwa km), entspricht 120 km/h
-const TILE = 8; // so fein wird das Bewegungsfeld beim Zeichnen aufgelöst
+const TILE = 8; export { TILE as MOTION_TILE }; // so fein wird das Bewegungsfeld beim Zeichnen aufgelöst
 
 /** Bewegungsfeld von a nach b (Raster w x h) in Rasterpunkten je Bildschritt. step: Abstand der Bilder in Sekunden */
 export function estimateMotion(a, b, w, h, step = 300) {

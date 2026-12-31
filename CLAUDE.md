@@ -13,7 +13,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 2. **WICHTIGSTE ANSICHT:** Tag antippen, dann alle Stunden als gut lesbare Liste: Uhrzeit, Symbol,
    Temperatur, Regenwahrscheinlichkeit, Regenmenge, Wind und Böen
 3. Regenradar auf Karte mit Zeitregler: letzte Stunde bis +2 Stunden
-   (im Ausland die letzten 2 Stunden)
+   (im Ausland die letzten 2 Stunden bis +1 Stunde, geschätzt)
 4. Amtliche DWD-Warnungen für den Ort, oben in der App, mit Stufe, Zeitraum, Beschreibung und
    Verhaltenshinweis
 5. Ortssuche, Standort per GPS, mehrere gespeicherte Orte (nur lokal auf dem Gerät)
@@ -69,6 +69,10 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Radar aktualisieren (Rückmeldung vom 31.12.2026, „aktualisiert sich nicht“): Knopf auf der Karte (`reload`, höchstens alle 15 Sekunden eine Abfrage). Beim Öffnen des Radars und nach über einer Minute im Hintergrund springt
   die Anzeige aufs neueste Bild (`latest`), sonst bliebe ein früher gewähltes Bild stehen. Eine Abfrage, die nach 60 Sekunden nicht fertig ist, gilt in `Service` als hängengeblieben (`STUCK`). RainViewer: ein Bild alle
   10 Minuten, erscheint erst nach etwa 5 Minuten, deshalb im Ausland alle 2 Minuten nachsehen (nur die kleine Liste und neue Bilder).
+- Radarvorhersage im Ausland (Rückmeldung vom 31.12.2026, „zeigt nur die Vergangenheit“): RainViewer liefert keine (`nowcast` leer), deshalb schiebt `js/radar-forecast.js` das letzte Bild entlang der Zugrichtung weiter, höchstens
+  1 Stunde, ohne zusätzliche Abrufe. Immer als „geschätzt“ kennzeichnen; was von außerhalb des Ausschnitts käme, ist grau und „unbekannt“, NIE „kein Regen“. Geprüft am 31.12.2026 (Übereinstimmung mit späteren Messungen, 3 km Spielraum):
+  Ulladulla 66 % nach 30 und 44 % nach 60 Minuten (stehendes Bild: 57 und 39 %), Brisbane 81 und 66 % (78 und 67 %), Kassel 89 % nach 30 Minuten. Nur je eine Wetterlage; nach 60 Minuten kaum besser als
+  ein stehendes Bild, deshalb nicht verlängern. `LOCAL` hält die Schauer in Form, mit vollem örtlichem Zug wurden sie langgezogen und aufgebläht.
 - Radaranimation: `js/radar-motion.js` schätzt die Zugrichtung und berechnet Zwischenbilder, nur beim
   Abspielen (vier Bilder per B-Spline, sonst pulsiert es alle 5 Minuten). `Tween.draw` ist zeitkritisch:
   Änderungen mit gedrosselter CPU messen. Angehalten muss immer das echte 5-Minuten-Bild zu sehen sein.

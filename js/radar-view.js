@@ -57,9 +57,9 @@ export class RadarView {
     this.map.attributionControl.removeAttribution(CREDIT[abroad ? 'dwd' : 'abroad']).addAttribution(CREDIT[abroad ? 'abroad' : 'dwd']);
     this.abroad = abroad;
     const now = '<span class="tick-now">jetzt</span>';
-    this.$('radar-ticks').innerHTML = abroad ? `<span>−2 Std.</span><span>−1 Std.</span>${now}` : `<span>−1 Std.</span>${now}<span>+1 Std.</span><span>+2 Std.</span>`;
+    this.$('radar-ticks').innerHTML = abroad ? `<span>−2 Std.</span><span>−1 Std.</span>${now}<span>+1 Std.</span>` : `<span>−1 Std.</span>${now}<span>+1 Std.</span><span>+2 Std.</span>`;
     this.$('radar-stand').textContent = abroad
-      ? 'Im Ausland nur Messungen, keine Vorhersage. Mengen aus dem Radarbild geschätzt, feiner Niesel kann fehlen. Graue Flächen: kein Radar.'
+      ? 'Vorhersage: von der App aus der Zugrichtung geschätzt, neue Schauer fehlen darin. Mengen aus dem Radarbild geschätzt, feiner Niesel kann fehlen. Graue Flächen: unbekannt.'
       : 'Beim Abspielen berechnet die App Zwischenbilder. Angehalten siehst du das echte 5-Minuten-Bild.';
   }
 
@@ -138,7 +138,7 @@ export class RadarView {
     this.image = this.ctx.createImageData(k.width, k.height);
     this.pixels = new Uint32Array(this.image.data.buffer);
     const b = [[k.bounds.south, k.bounds.west], [k.bounds.north, k.bounds.east]];
-    if (crop) this.gaps = L.svgOverlay(this.gapsImage(k), b, { className: 'radar-gaps' }).addTo(this.map);
+    if (crop) this.gaps = L.svgOverlay(this.gapsCanvas = Object.assign(document.createElement('canvas'), { width: k.width, height: k.height }), b, { className: 'radar-gaps' }).addTo(this.map);
     this.layer = L.svgOverlay(this.canvas, b, { className: 'radar-layer' }).addTo(this.map); // nimmt jedes Element, auch canvas
     this.border = L.polygon(crop ? [b[0], [b[0][0], b[1][1]], b[1], [b[1][0], b[0][1]]] : outline(data.bbox), { fill: false, weight: 1.5, dashArray: '4 5', className: 'radar-border', interactive: false }).addTo(this.map);
     this.slider.max = data.frames.length - 1;
@@ -148,22 +148,24 @@ export class RadarView {
     this.show(i);
   }
 
-  /** Graue Flächen, wo kein Radar misst: Dort wäre "kein Regen" falsch */
-  gapsImage({ width, height, index }) {
-    const canvas = Object.assign(document.createElement('canvas'), { width, height });
-    const ctx = canvas.getContext('2d');
+  /** Graue Flächen, wo kein Radar misst oder die Schätzung nichts wissen kann: Dort wäre "kein Regen" falsch */
+  paintGaps({ known = null }) {
+    if (!this.gaps || this.gapsCanvas.known === known) return;
+    this.gapsCanvas.known = known;
+    const { width, height, index } = this.lookup;
+    const ctx = this.gapsCanvas.getContext('2d');
     const image = ctx.createImageData(width, height);
     const px = new Uint32Array(image.data.buffer);
-    for (let i = 0; i < px.length; i++) if (index[i] < 0) px[i] = 0x90808080;
+    for (let i = 0; i < px.length; i++) if (index[i] < 0 || (known && !known[index[i]])) px[i] = 0x90808080;
     ctx.putImageData(image, 0, 0);
-    return canvas;
   }
 
   /** Text zum Ort: Regenmenge, trocken oder kein Radar */
-  hereText(values) {
+  hereText({ values, known }) {
     const { crop, covered, bbox } = this.data;
     if (crop) {
       if (!covered[crop.here]) return 'kein Radar';
+      if (known && !known[crop.here]) return 'unbekannt';
       return values[crop.here] ? `ca. ${nf.format(toMmPerHour(values[crop.here]))} mm/Std.` : 'kein Regen';
     }
     const v = valueAt(bbox, values, this.place.lat, this.place.lon);
@@ -182,13 +184,14 @@ export class RadarView {
   label(i) {
     const f = this.data.frames[i];
     this.index = i;
+    this.paintGaps(f);
     this.selected = f.t === this.data.base ? null : f.t; // "jetzt" wandert bei neuen Daten mit
     const min = Math.round((f.t - this.data.base) / 60);
-    const label = min === 0 ? 'letzte Messung' : f.forecast ? `Vorhersage, +${min} Min.` : `gemessen, −${-min} Min.`;
+    const label = min === 0 ? 'letzte Messung' : f.forecast ? `${!this.abroad ? 'Vorhersage' : min > 30 ? 'grob geschätzt' : 'geschätzt'}, +${min} Min.` : `gemessen, −${-min} Min.`;
     this.$('radar-time').textContent = `${time(f.t, this.tz)} Uhr`;
     this.$('radar-kind').textContent = label;
     this.$('radar-kind').classList.toggle('fc', f.forecast);
-    this.$('radar-here').textContent = this.hereText(f.values);
+    this.$('radar-here').textContent = this.hereText(f);
     this.slider.value = i;
     this.slider.setAttribute('aria-valuetext', `${time(f.t, this.tz)} Uhr, ${label}`);
   }

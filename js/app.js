@@ -24,7 +24,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 39;
+const VERSION = 40;
 const VERSION_DATE = '31.12.2026';
 
 const $ = (id) => document.getElementById(id);
@@ -573,7 +573,7 @@ function tzNote(p, now) {
 const SOURCES = `<footer class="sources">
   <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), Deutscher Wetterdienst über Bright Sky (Symbole abgeleitet) oder <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0, umgerechnet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
   <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
-  <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt)</p>
+  <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt, Vorhersage von der App berechnet)</p>
   <p>Orte der Umgebungskarte: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0, Auswahl), deutsche Namen von Natural Earth</p>
   <p>Sonne und Mond: auf dem Gerät berechnet</p>
   <p>Gezeiten: auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>

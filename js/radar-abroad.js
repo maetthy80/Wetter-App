@@ -1,6 +1,8 @@
 // Regenradar außerhalb der Reichweite der DWD-Radare: Bilder von RainViewer (weltweit, letzte 2 Stunden, alle 10 Minuten).
 // Die Farben werden in Regenmengen zurückgerechnet, damit Farbskala, Animation und "Am Ort" wie beim DWD-Radar funktionieren.
 
+import { extrapolate } from './radar-forecast.js';
+
 export const RAINVIEWER_INDEX = 'https://api.rainviewer.com/public/weather-maps.json';
 const HOST = 'https://tilecache.rainviewer.com';
 const ZOOM = 6; // mit 512er-Kacheln etwa 1 km je Bildpunkt, feiner gibt es die Bilder nicht
@@ -123,5 +125,7 @@ export async function parseRainviewer(json, place) {
   const frames = [];
   for (const r of results) if (r.status === 'fulfilled') frames.push(r.value); else if (r !== results.at(-1)) frames.length = 0;
   if (!frames.length) throw results.find((r) => r.status === 'rejected').reason;
-  return { abroad: true, base: frames.at(-1).t, step: 600, frames, crop, covered: mine.covered };
+  const id = `${frames.length} ${frames.at(-1).t}`;
+  if (mine.ahead?.id !== id) mine.ahead = { id, frames: extrapolate(frames, crop.n, crop.n, 600, mine.covered) }; // nur bei neuen Bildern rechnen
+  return { abroad: true, base: frames.at(-1).t, step: 600, frames: [...frames, ...mine.ahead.frames], crop, covered: mine.covered };
 }

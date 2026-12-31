@@ -26,6 +26,7 @@ import { buildLookup, fromGrid, outline, toGrid } from '../js/projection.js';
 import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
 import { cropFor, hasDwdRadar, lookupFor, rainOf } from '../js/radar-abroad.js';
 import { Tween, estimateMotion, smoothInTime } from '../js/radar-motion.js';
+import { extrapolate } from '../js/radar-forecast.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
 /** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
@@ -720,4 +721,20 @@ test('Windzeichen am Symbol: drei Stufen ab 30, 45 und 65 km/h Böen, am Tag nur
 test('Fassung in app.js und sw.js stimmen überein', () => {
   const at = (f, re) => re.exec(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))[1];
   assert.equal(at('js/app.js', /const VERSION = (\d+);/), at('sw.js', /shell-v(\d+)'/));
+});
+
+test('Radar im Ausland: Schätzung folgt der Zugrichtung, von außen Kommendes ist unbekannt', () => {
+  const n = 160;
+  // Drei Schauer ziehen je Bild 6 Punkte nach Osten und 2 nach Süden
+  const frame = (k) => { const values = new Uint16Array(n * n); for (const [cx, cy] of [[40, 50], [60, 90], [90, 40]]) for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) if (x * x + y * y <= 81) values[(cy + 2 * k + y) * n + cx + 6 * k + x] = 100 - x * x - y * y; return { t: k * 600, values }; };
+  const frames = [0, 1, 2, 3].map(frame);
+  const out = extrapolate(frames, n, n, 600);
+  assert.deepEqual(out.map((f) => f.t - 1800), [600, 1200, 1800, 2400, 3000, 3600]);
+  const hit = (a, b) => { let both = 0; let any = 0; for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) both++; if (a[i] || b[i]) any++; } return both / any; };
+  assert.ok(hit(out[2].values, frame(6).values) > 0.6, `${hit(out[2].values, frame(6).values)}`);
+  assert.ok(hit(frames[3].values, frame(6).values) < 0.2, 'stehendes Bild wäre falsch');
+  assert.equal(out[5].known[80 * n + 2], 0, 'am Westrand käme der Regen von außerhalb');
+  assert.equal(out[5].known[80 * n + 120], 1);
+  assert.equal(extrapolate(frames, n, n, 600, new Uint8Array(n * n))[0].known.includes(1), false, 'ohne Radar keine Aussage');
+  assert.deepEqual(extrapolate(frames.slice(0, 1), n, n, 600), []);
 });

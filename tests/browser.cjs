@@ -188,7 +188,7 @@ const tests = {
     let tiles = 0; let dwd = 0;
     const p = await open(b, url, { place: syd, hash: '#/radar', mocks: { rvIndex: rv.index, rvTile: (u) => { tiles++; return rv.tile(u); }, radar: () => { dwd++; return { status: 404, json: {} }; } } });
     await p.sees('#radar-time', '01:10 Uhr'); await p.sees('#radar-kind', 'letzte Messung'); await p.sees('#radar-here', 'ca. 5,6 mm/Std.');
-    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-stand', 'keine Vorhersage'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
+    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-ticks', '+1 Std.'); await p.sees('#radar-stand', 'aus der Zugrichtung geschätzt'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
     await p.waitForTimeout(400);
     const res = await p.evaluate((cities) => {
       const c = document.querySelector('canvas.radar-layer'); const box = c.getBoundingClientRect(); const pin = document.querySelector('.pin').getBoundingClientRect();
@@ -210,7 +210,9 @@ const tests = {
     }, spots);
     for (const [name, km] of Object.entries(res.out)) assert.ok(km !== null && km < 1, `${name} liegt ${km} km daneben`);
     assert.ok(res.west === 0 && res.east > 100, 'graue Fläche nur ohne Radar');
-    assert.equal(await p.getAttribute('#radar-slider', 'max'), '12');
+    assert.equal(await p.getAttribute('#radar-slider', 'max'), '18'); assert.equal(await p.inputValue('#radar-slider'), '12', 'beginnt bei der letzten Messung, nicht bei der Schätzung');
+    await p.fill('#radar-slider', '15'); await p.sees('#radar-time', '01:40'); await p.sees('#radar-kind', 'geschätzt, +30 Min.'); await p.sees('#radar-here', 'ca. 5,6');
+    await p.fill('#radar-slider', '18'); await p.sees('#radar-time', '02:10'); await p.sees('#radar-kind', 'grob geschätzt, +60 Min.');
     await p.fill('#radar-slider', '0'); await p.sees('#radar-time', '23:10'); await p.sees('#radar-kind', 'gemessen, −120 Min.');
     await p.click('#radar-play'); await p.waitForTimeout(1500); await p.click('#radar-play');
     assert.notEqual(await p.inputValue('#radar-slider'), '0');
