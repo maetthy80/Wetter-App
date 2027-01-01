@@ -226,8 +226,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .d-rain.dry { color: var(--muted); font-weight: 400; }
 .d-min, .d-max { text-align: right; font-size: 1.1rem; white-space: nowrap; }
 .d-min { color: var(--muted); } .d-max { font-weight: 700; }
-.bar { display: block; height: .4rem; border-radius: .2rem; background: var(--line); overflow: hidden; margin: 0 .2rem; }
-.bar i { display: block; height: 100%; border-radius: .2rem; background: linear-gradient(90deg, #4c9be0, #f0a030); }
+.course { display: block; width: 100%; height: 1.7rem; } .course polygon { opacity: .28; } .course polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 
 /* Stundenliste: wichtigste Ansicht */
 .day-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .25rem; }

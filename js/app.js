@@ -9,6 +9,7 @@ import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.j
 import { RadarView } from './radar-view.js';
 import { findPlaces } from './search.js';
 import { info } from './info.js';
+import { courseSvg, tempScale } from './course.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
@@ -26,7 +27,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 44;
+const VERSION = 45;
 const VERSION_DATE = '01.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -616,8 +617,7 @@ function renderHome(p) {
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)} · ${used === 'om' ? 'Open-Meteo' : SOURCES_LIST[used].text}</p></section>`;
     }
     if (days.length) {
-      const lo = Math.min(...days.map((d) => d.min ?? Infinity));
-      const span = Math.max(1, Math.max(...days.map((d) => d.max ?? -Infinity)) - lo);
+      const scale = tempScale(days);
       const today = dayKey(now, e.data.tz);
       const acc = accuracyData(p, now);
       const levels = days.map((d, i) => optional(() => dayAccuracy(acc, d.key, i)) || null);
@@ -627,7 +627,7 @@ function renderHome(p) {
           ${icon(d.code, true, '', d.dayGust)}
           <span class="d-rain${(d.mm ?? 0) >= 0.1 ? '' : ' dry'}">${int(d.prob)} %<small>${mm(d.mm)} mm</small>${d.wetNight ? '<small>nachts</small>' : ''}</span>
           <span class="d-min">${int(d.min)}°</span>
-          <span><span class="bar" aria-hidden="true"><i style="margin-left:${(((d.min - lo) / span) * 100).toFixed(1)}%;width:${Math.max(6, ((d.max - d.min) / span) * 100).toFixed(1)}%"></i></span>${levels[i] ? dots(levels[i].level) : ''}</span>
+          <span>${courseSvg(d, scale, startOfDay(d.key, e.data.tz), startOfDay(addDays(d.key, 1), e.data.tz))}${levels[i] ? dots(levels[i].level) : ''}</span>
           <span class="d-max">${int(d.max)}°</span><span class="chev" aria-hidden="true">›</span></a></li>`;
       const hourly = hourlyDays(days);
       const near = days.slice(0, hourly).map(row);

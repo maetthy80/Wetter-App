@@ -12,6 +12,7 @@ import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea,
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
+import { courseSvg, tempColor, tempScale } from '../js/course.js';
 import { gustText, icon } from '../js/weather.js';
 import { metCode, metForecastUrl, parseMet } from '../js/met.js';
 import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, skiDays, skiUrl, snowShare } from '../js/ski.js';
@@ -767,4 +768,18 @@ test('Ortssuche: sparsam, Ortsnamen mit Landesnamen und große Städte bleiben r
   assert.equal(rankPlaces(london, 'London', ULLADULLA)[0].latitude, 51.5);
   assert.equal(rankPlaces([{ name: 'B', latitude: 0, longitude: 0 }, { name: 'A', population: 9e6, latitude: 0, longitude: 0 }], '34117', null)[0].name, 'B', 'Postleitzahl: Reihenfolge des Dienstes');
   assert.deepEqual(['Kiel Deutschland', 'Kiel Germany'].map((q) => splitQuery(q)[0].cc), ['DE', 'DE']);
+});
+
+test('Temperaturkurve der Tagesliste: Maßstab, Lage im Tag, Lücken und Extremwerte', () => {
+  const day = (temps, from = 0) => ({ key: 'x', min: Math.min(...temps), max: Math.max(...temps), hours: temps.map((temp, i) => ({ t: (from + i) * 3600, temp })) });
+  const points = (svg) => /polyline points="([^"]+)"/.exec(svg)[1].split(' ').map((p) => p.split(',').map(Number));
+  const [cold, warm] = [day([-28, -20, -25]), day([30, 40, 35])]; const scale = tempScale([cold, warm]);
+  const all = [cold, warm].flatMap((d) => points(courseSvg(d, scale, 0, 86400))); assert.ok(all.every(([x, y]) => x >= 0 && x <= 60 && y >= 3 && y <= 21));
+  assert.ok(points(courseSvg(warm, scale, 0, 86400))[0][1] < points(courseSvg(cold, scale, 0, 86400))[0][1], 'wärmer liegt höher');
+  assert.equal(points(courseSvg(day([10, 11], 12), scale, 0, 86400))[0][0], 30, 'angebrochener Tag beginnt bei seiner Uhrzeit');
+  assert.equal(points(courseSvg(day([10, 11], 24), scale, 0, 90000)).at(-1)[0], 60, 'Zeitumstellung: 25 Stunden');
+  assert.deepEqual(tempScale([day([5, 5])]), { lo: 1, span: 8 }); assert.doesNotMatch(courseSvg(day([5, 5]), tempScale([day([5, 5])]), 0, 86400), /NaN/);
+  const gap = day([1, 2, 3]); gap.hours[1].temp = null; assert.equal(points(courseSvg(gap, scale, 0, 86400)).length, 2);
+  assert.equal(courseSvg({ key: 'x', hours: [] }, scale, 0, 86400), '');
+  assert.equal(tempColor(99), tempColor(38)); assert.equal(tempColor(-50), tempColor(-15)); assert.match(tempColor(-4.5), /^rgb\(\d+ \d+ \d+\)$/);
 });
