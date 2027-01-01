@@ -719,6 +719,17 @@ const tests = {
     await p.done();
   },
 
+  async 'Ortssuche: Eden Australien'(b, url) {
+    const eden = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'eden.json')));
+    const p = await open(b, url, { hash: '#/orte', width: 320 });
+    await p.route('https://geocoding-api.open-meteo.com/**', (r) => { const q = new URL(r.request().url()).searchParams; const cc = q.get('countryCode'); const hit = eden.filter((x) => x.name === q.get('name') && (!cc || cc === x.country_code)); return r.fulfill({ headers: ALLOW, json: hit.length ? { results: hit } : {} }); });
+    await p.fill('#q', 'Eden Atlantis'); await p.sees('#results', 'Ort und Land, zum Beispiel');
+    await p.fill('#q', 'Eden Australien'); await p.sees('#results', 'New South Wales, Australien'); assert.equal(await p.locator('#results button').count(), 2);
+    await p.locator('#results button').first().click(); await p.sees('#top', 'Eden'); assert.equal(await p.evaluate(() => JSON.parse(localStorage['wetter-app:places']).at(-1).lat.toFixed(1)), '-37.1');
+    await p.click('[data-nav=places]'); await p.fill('#q', 'Eden'); await p.waitForFunction(() => document.querySelectorAll('#results button').length === 10); assert.match(await p.locator('#results button').first().innerText(), /Australien/);
+    await p.done();
+  },
+
   async 'Modellauswahl: jeder Menüpunkt ändert Werte und Beschriftung'(b, url) {
     const p = await open(b, url, { mocks: { met: (u) => ({ json: H.met(NOW, u) }) } });
     await p.sees('.now', '4°');

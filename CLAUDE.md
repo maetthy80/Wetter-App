@@ -100,6 +100,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Mittelwerte (0,2 mm bei 20 % Risiko), daher Regensymbol erst ab 50 % Risiko oder 1 mm.
 - Orte sind nach Land und Region gegliedert (`js/places.js`). Alte Einträge haben nur den Text `region`; Land und
   Region werden daraus gelesen, damit Favoriten erhalten bleiben.
+- Ortssuche (`js/search.js`, Rückmeldung vom 01.01.2027, „Eden“ in Australien nicht gefunden): Der Dienst kennt nur bloße Ortsnamen und sortiert nicht nach Nähe. Die App holt deshalb 100 Treffer und zeigt zehn, Orte im Land oder in der
+  Nähe des gewählten Ortes weiter oben (`rankPlaces`). Ergibt der ganze Text nichts, trennt sie den Zusatz ab: Land (deutsch oder englisch), australischer Staat auch abgekürzt, sonst Region.
 - Später eintreffende Angaben zum Ort (Name, Höhe) nur über `amendPlace` speichern, nie die ganze Liste aus dem Arbeitsspeicher: Ist die App doppelt offen, gingen sonst Favoriten verloren (29.12.2026).
 - Tagesansicht: Vergangene Stunden sind eingeklappt, damit die Liste trotz Kurve bei „jetzt“ beginnt. Offene Stunden merkt sich
   `openHours`, weil die Ansicht jede Minute neu gezeichnet wird. Beim Wischen in der Kurve nur Linie und Werte tauschen (`pickHour`).

@@ -7,6 +7,7 @@ import { groupPlaces, placeArea, regionName } from './places.js';
 import { parseRadar, radarUrl } from './radar-data.js';
 import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.js';
 import { RadarView } from './radar-view.js';
+import { findPlaces } from './search.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
@@ -24,8 +25,8 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 41;
-const VERSION_DATE = '31.12.2026';
+const VERSION = 42;
+const VERSION_DATE = '01.01.2027';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -773,7 +774,7 @@ function renderPlaces() {
   if (!root.firstElementChild) {
     root.innerHTML = `<div id="welcome"></div>
       <form id="search" role="search"><label for="q">Ort oder Postleitzahl suchen</label>
-        <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg"></form>
+        <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg oder Eden Australien"></form>
       <div id="results" aria-live="polite"></div>
       <button type="button" class="btn" data-act="gps" id="gps">◎ Meinen Standort verwenden</button>
       <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div>${SOURCES}`;
@@ -846,10 +847,13 @@ async function runSearch() {
   const seq = ++search.seq;
   if (q.length < 2) { search.results = null; search.message = ''; return renderPlaces(); }
   try {
-    const json = await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 10, language: 'de', format: 'json' })}`);
+    // 100 statt 10 Treffer: Eden in Australien stand erst auf Platz 13, hinter lauter Orten in den USA
+    const ask = async (name, cc) => (seq !== search.seq ? [] : (await getJson(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name, count: 100, language: 'de', format: 'json', ...(cc && { countryCode: cc }) })}`)).results ?? []).filter(isFound);
+    const p = active();
+    const found = await findPlaces(q, ask, p && { lat: p.lat, lon: p.lon, country: placeArea(p).country });
     if (seq !== search.seq) return; // inzwischen wurde weitergetippt
-    search.results = (json.results ?? []).filter(isFound).map(toPlace);
-    search.message = search.results.length ? '' : `Kein Ort zu „${q}“ gefunden.`;
+    search.results = found.map(toPlace);
+    search.message = found.length ? '' : `Kein Ort zu „${q}“ gefunden. Versuche nur den Ortsnamen oder Ort und Land, zum Beispiel „Eden Australien“.`;
     if (!search.results.length) search.results = null;
   } catch (e) {
     if (seq !== search.seq) return;

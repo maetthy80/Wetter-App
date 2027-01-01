@@ -27,6 +27,7 @@ import { palette, parseRadar, toMmPerHour, valueAt } from '../js/radar-data.js';
 import { cropFor, hasDwdRadar, lookupFor, rainOf } from '../js/radar-abroad.js';
 import { Tween, estimateMotion, smoothInTime } from '../js/radar-motion.js';
 import { extrapolate } from '../js/radar-forecast.js';
+import { findPlaces, rankPlaces, splitQuery } from '../js/search.js';
 
 const sec = (iso) => Date.parse(iso) / 1000;
 /** Künstliche Antwort im Format von Open-Meteo, Wert = Index der Stunde */
@@ -737,4 +738,33 @@ test('Radar im Ausland: Schätzung folgt der Zugrichtung, von außen Kommendes i
   assert.equal(out[5].known[80 * n + 120], 1);
   assert.equal(extrapolate(frames, n, n, 600, new Uint8Array(n * n))[0].known.includes(1), false, 'ohne Radar keine Aussage');
   assert.deepEqual(extrapolate(frames.slice(0, 1), n, n, 600), []);
+});
+
+// Nachgestellte Ortssuche mit gespeicherten Treffern zu "Eden" (01.01.2027): kennt wie der echte Dienst nur den Ortsnamen
+const EDEN = JSON.parse(readFileSync(new URL('./eden.json', import.meta.url)));
+const askFor = (list, log = []) => async (name, cc) => { log.push(`${name}${cc ? `/${cc}` : ''}`); return list.filter((r) => r.name.toLowerCase() === name.toLowerCase() && (!cc || r.country_code === cc)); };
+const ULLADULLA = { lat: -35.358, lon: 150.472, country: 'Australien' };
+
+test('Ortssuche: Eden in Australien mit und ohne Zusatz', async () => {
+  const first = async (q, near) => { const r = (await findPlaces(q, askFor(EDEN), near))[0]; return r && `${r.country_code} ${r.latitude.toFixed(0)}`; };
+  assert.equal(await first('Eden', ULLADULLA), 'AU -37', 'wer in Australien ist, meint meist das nahe');
+  assert.equal(await first('Eden', { lat: 51, lon: 9, country: 'Deutschland' }), 'US 36');
+  assert.equal(await first('Eden', null), 'US 36');
+  for (const q of ['Eden Australien', 'eden australia', 'Eden, Australien', 'Eden NSW', 'Eden, NSW', 'Eden New South Wales', 'Eden NSW Australia', 'Australien Eden', 'Eden Aus', 'Eden, N.S.W.']) assert.equal(await first(q, null), 'AU -37', q);
+  for (const q of ['Eden USA', 'Eden North Carolina', 'Eden, Vereinigte Staaten']) assert.equal(await first(q, ULLADULLA), 'US 36', q);
+  assert.equal(await first('Eden Texas', ULLADULLA), 'US 31');
+  assert.equal(await first('Eden Japan', null), undefined);
+  assert.equal((await findPlaces('Eden', askFor(EDEN), null)).length, 10);
+});
+
+test('Ortssuche: sparsam, Ortsnamen mit Landesnamen und große Städte bleiben richtig', async () => {
+  const log = []; await findPlaces('Eden', askFor(EDEN, log), null); assert.deepEqual(log, ['Eden']);
+  log.length = 0; await findPlaces('Eden Australien', askFor(EDEN, log), null); assert.deepEqual(log, ['Eden Australien', 'Eden/AU']);
+  log.length = 0; await findPlaces('Gibt es gar nicht hier', askFor(EDEN, log), null); assert.ok(log.length <= 3, log.join());
+  const mv = [{ name: 'Mount Victoria', country_code: 'AU', country: 'Australien', latitude: -33.6, longitude: 150.3 }];
+  assert.equal((await findPlaces('Mount Victoria', askFor(mv), null)).length, 1);
+  const london = [{ name: 'London', country: 'Australien', latitude: -34, longitude: 151 }, { name: 'London', country: 'Vereinigtes Königreich', population: 8900000, latitude: 51.5, longitude: 0 }];
+  assert.equal(rankPlaces(london, 'London', ULLADULLA)[0].latitude, 51.5);
+  assert.equal(rankPlaces([{ name: 'B', latitude: 0, longitude: 0 }, { name: 'A', population: 9e6, latitude: 0, longitude: 0 }], '34117', null)[0].name, 'B', 'Postleitzahl: Reihenfolge des Dienstes');
+  assert.deepEqual(['Kiel Deutschland', 'Kiel Germany'].map((q) => splitQuery(q)[0].cc), ['DE', 'DE']);
 });
