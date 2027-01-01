@@ -12,6 +12,7 @@ import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea,
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
+import { parseSea, seaDay, seaNow, seaUrl } from '../js/sea.js';
 import { courseSvg, tempColor, tempScale } from '../js/course.js';
 import { gustText, icon } from '../js/weather.js';
 import { metCode, metForecastUrl, parseMet } from '../js/met.js';
@@ -19,7 +20,7 @@ import { areaToSki, atHeight, bestDay, checkHeights, nearAreas, parseSki, rate, 
 import H from './browser-helpers.cjs';
 import { Particles, RIM } from '../js/wind-particles.js';
 import { dwdCode, dwdUrl, parseDwd, pickStation } from '../js/dwd.js';
-import { pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
+import { atCoast, pickTide, tideMatters, tideModel, tilesFor } from '../js/tides.js';
 import * as predictor from '../vendor/neaps/tide-predictor.js';
 import { groupPlaces, placeArea } from '../js/places.js';
 import { alertState, parseAlerts } from '../js/alerts.js';
@@ -782,4 +783,17 @@ test('Temperaturkurve der Tagesliste: Maßstab, Lage im Tag, Lücken und Extremw
   const gap = day([1, 2, 3]); gap.hours[1].temp = null; assert.equal(points(courseSvg(gap, scale, 0, 86400)).length, 2);
   assert.equal(courseSvg({ key: 'x', hours: [] }, scale, 0, 86400), '');
   assert.equal(tempColor(99), tempColor(38)); assert.equal(tempColor(-50), tempColor(-15)); assert.match(tempColor(-4.5), /^rgb\(\d+ \d+ \d+\)$/);
+});
+
+test('Strandwetter: Antwort lesen, Binnenland, weit entferntes Meer, Lücken und Tageswerte', () => {
+  const place = { lat: -35.36, lon: 150.47 }; const t0 = Date.parse('2026-12-31T13:00:00Z') / 1000; // Mitternacht in Sydney
+  const json = (wave, extra = {}) => ({ latitude: -35.42, longitude: 150.5, hourly: { time: wave.map((_, i) => t0 + i * 3600), wave_height: wave, sea_surface_temperature: wave.map((v) => (v === null ? null : 21.4)) }, ...extra });
+  const day = Array.from({ length: 24 }, (_, i) => (i < 7 || i >= 20 ? 9 : 1 + i / 10)); const hours = parseSea(json(day), place);
+  assert.deepEqual(seaDay(hours, '2027-01-01', 'Australia/Sydney'), { lo: 1.7, hi: 2.9, temp: 21.4 }, 'nachts zählt nicht');
+  assert.equal(seaDay(hours, '2027-01-02', 'Australia/Sydney'), null);
+  assert.equal(seaNow(hours, t0 + 3599).t, t0); assert.equal(seaNow(hours, t0 - 1), null); assert.equal(seaNow(undefined, t0), null);
+  assert.deepEqual(parseSea(json([null, null]), place), [], 'Binnenland'); assert.deepEqual(parseSea(json(day, { longitude: 150.9 }), place), [], 'Meer zu weit weg');
+  assert.throws(() => parseSea({ error: true }, place)); assert.equal(hours[0].dir, null);
+  const q = new URL(seaUrl(place)).searchParams; assert.equal(q.get('timeformat'), 'unixtime'); assert.ok(Number(q.get('forecast_days')) <= 14);
+  assert.equal(atCoast({ km: 25, flat: true }, 10), true); assert.equal(atCoast({ km: 25, flat: true }, 200), false); assert.equal(atCoast(null, 5), false);
 });

@@ -34,7 +34,9 @@ export function pickTide(rows, place) {
 }
 
 /** Gehören die Gezeiten auf Start- und Tagesseite? */
-export const tideMatters = (station, elevation) => Boolean(station?.h) && (station.km <= NEAR || (elevation !== null && elevation <= LOW));
+export const tideMatters = (station, elevation) => Boolean(station?.h) && atCoast(station, elevation);
+/** Liegt der Ort am Meer, auch ohne nennenswerte Gezeiten? */
+export const atCoast = (station, elevation) => Boolean(station) && (station.km <= NEAR || (elevation !== null && elevation <= LOW));
 
 /** Rechenmodell eines Pegels. Höhen in Metern über dem niedrigsten Gezeitenwasserstand (LAT) */
 export function tideModel({ createTidePredictor }, station) {

@@ -13,8 +13,9 @@ import { courseSvg, tempScale } from './course.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
-import { TIDE_DATA, pickTide, tideMatters, tideModel, tilesFor } from './tides.js';
-import { tideHtml, tideRow, tideText } from './tide-view.js';
+import { TIDE_DATA, atCoast, pickTide, tideMatters, tideModel, tilesFor } from './tides.js';
+import { flatHtml, tideHtml, tideRow, tideText } from './tide-view.js';
+import { parseSea, seaHtml, seaNow, seaUrl, waveText } from './sea.js';
 import { avKey, fetchAvalanche, parseAvalanche, statesOf, withAvalanche } from './avalanche.js';
 import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
 import { metForecastUrl, parseMet } from './met.js';
@@ -27,7 +28,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 45;
+const VERSION = 46;
 const VERSION_DATE = '01.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -92,6 +93,7 @@ const accuracy = new Service({ name: 'accuracy', url: accuracyUrl, parse: parseA
 const ski = new Service({ name: 'ski', url: skiUrl, parse: parseSki, maxAge: 60 * 60, onChange, keyOf: skiKey });
 const skiAlt = new Service({ name: 'skialt', fetch: (p, now) => fetchBackup(p, now, tzOf(p), getJson), parse: parseBackup, maxAge: 60 * 60, onChange, keyOf: skiKey }); // Ersatz, nur bei Ausfall geladen
 const avalanche = new Service({ name: 'avalanche', fetch: (p, now) => fetchAvalanche(p, now, getJson), parse: parseAvalanche, maxAge: 60 * 60, onChange, keyOf: avKey });
+const sea = new Service({ name: 'sea', url: (p) => seaUrl(p), parse: parseSea, maxAge: 3 * 3600, onChange }); // nur an der Küste geladen
 const dwd = new Service({ name: 'dwd', url: async (p, now) => dwdUrl((await findStation(p)) ?? p, now, tzOf(p)), parse: (json, p) => parseDwd(json, p, tzOf(p)), maxAge: 30 * 60, onChange });
 const met = new Service({ name: 'met', url: async (p) => metForecastUrl(p, await findElevation(p)), parse: (json, p) => parseMet(json, p, tzOf(p)), maxAge: 60 * 60, onChange });
 // Umgebung: Orte aus data/towns/, dazu eine Abfrage für alle zusammen. Gespeichert wird nur die Kurzfassung je Tag
@@ -136,6 +138,7 @@ async function findStation(p) {
 /** Station für die Anzeige nachladen, nach Fehlern höchstens alle 30 Minuten */
 const stationTried = new Map();
 async function showStation(p) {
+  loadSea(p); // jetzt ist die Höhe bekannt
   const key = `${placeKey(p)} ${elevationOf(p)}`;
   if (nowSec() - (stationTried.get(key) ?? 0) < 1800) return;
   stationTried.set(key, nowSec());
@@ -169,6 +172,31 @@ async function loadTides(p, force = false) {
   return true;
 }
 
+/** Wellen und Wassertemperatur nur für Orte am Meer und nur, wenn sie zu sehen sind */
+function loadSea(p, force = false) {
+  const station = tides.get(placeKey(p))?.station;
+  const { view } = route();
+  if (view === 'tide' ? station : view === 'home' && atCoast(station, elevationOf(p))) sea.load(p, force);
+}
+
+/** Kurzangabe für die Startseite. null = keine Werte für diesen Ort, '…' lädt, '–' fehlt */
+function seaShort(p, now) {
+  const e = sea.get(p);
+  if (e?.data && !e.data.length) return null;
+  const cur = seaNow(e?.data, now);
+  const gap = !e || (e.loading && !cur) ? '…' : '–';
+  return { temp: cur?.temp == null ? gap : `${int(cur.temp)}°`, wave: cur?.wave == null ? gap : `${waveText(cur.wave)} m` };
+}
+
+/** Zeile auf der Startseite: Gezeiten, Wasser und Wellen */
+function seaRow(p, now) {
+  const station = tides.get(placeKey(p))?.station;
+  if (!atCoast(station, elevationOf(p))) return '';
+  const short = seaShort(p, now);
+  const t = tideOf(p, now);
+  return t || (station.flat && short) ? tideRow(station, t?.events, tzOf(p), now, short) : '';
+}
+
 /** Pegel und Ereignisse der nächsten 15 Tage, an einem Stück gerechnet und je Tag gemerkt. events = null: noch nicht rechenbar */
 let tideCache = null;
 function tideOf(p, now) {
@@ -199,10 +227,15 @@ function renderTide(p, day) {
   if (entry?.error) body = `<div class="notice bad" role="alert"><strong>Gezeiten konnten nicht geladen werden.</strong> ${esc(entry.error)}.<br>${retryBtn('tide')}</div>`;
   else if (!entry || entry.loading) body = '<p class="notice">Gezeiten werden geladen …</p>';
   else if (!entry.station) body = '<p class="notice">In der Nähe dieses Ortes gibt es keinen Pegel mit Gezeiten.</p>';
-  else if (entry.station.flat) body = '<p class="notice">Hier gibt es kaum Gezeiten. Der Wasserstand hängt vor allem vom Wind ab.</p>';
   else {
-    body = optional(() => tideHtml({ ...tideOf(p, now), key, now })) || '<p class="notice bad">Die Gezeiten lassen sich gerade nicht berechnen.</p>';
-    body = `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}<h2>Gezeiten <small>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(key)}</small></h2>${nav(addDays(key, 1), '›', 'Nächster Tag')}</div>${body}`;
+    const e = sea.get(p);
+    const waves = e?.data ?? [];
+    const problem = e?.error ? `<div class="notice bad" role="alert"><strong>Wellen und Wassertemperatur konnten nicht geladen werden.</strong> ${esc(e.error.message)}. ${
+      e.data ? `Du siehst Daten von ${dateTime(e.at, tz, now)} Uhr (${age(e.at, now)}).` : ''}<br>${retryBtn('sea')}</div>` : !e?.data ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : '';
+    const beach = optional(() => seaHtml({ hours: waves, weather: shown(p).e?.data?.hours, key, tz, now: key === today ? now : null }));
+    const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i));
+    body = problem + beach + (entry.station.flat ? flatHtml({ sea: waves, tz, key, days }) : optional(() => tideHtml({ ...tideOf(p, now), key, now, sea: waves })) || '<p class="notice bad">Die Gezeiten lassen sich gerade nicht berechnen.</p>');
+    body = `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}<h2>Am Meer <small>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(key)}</small></h2>${nav(addDays(key, 1), '›', 'Nächster Tag')}</div>${body}`;
   }
   setHtml($('view-tide'), body + tzNote(p, now));
 }
@@ -289,7 +322,7 @@ function refresh(force = false) {
   if (source !== 'auto') SOURCES_LIST[source].service.load(p, force).then(() => showStation(p));
   else loadAuto(p, force);
   alerts.load(p, force);
-  loadTides(p).then((changed) => { if (changed) onChange(p); });
+  loadTides(p).then((changed) => { if (changed) onChange(p); loadSea(p, force); });
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
   if (route().view === 'wind') wind.load(windArea(p), force);
@@ -613,7 +646,7 @@ function renderHome(p) {
         <dl><div><dt>Wind</dt><dd>${windArrow(c.dir)}${int(c.wind)} km/h<small>aus ${windFrom(c.dir) || '–'}</small></dd></div>
           <div><dt>Böen</dt><dd>${int(c.gust)} km/h</dd></div>
           ${c.humidity === null ? '' : `<div><dt>Luftfeuchtigkeit</dt><dd>${int(c.humidity)} %</dd></div>`}
-          </dl>${optional(() => sunRow(p, now))}${optional(() => { const t = tideOf(p, now); return t && tideMatters(t.station, elevationOf(p)) ? tideRow(t.station, t.events, t.tz, now) : ''; })}${optional(() => (p.ski || skiCountry(p) ? skiRow(p.ski, skiOf(p, now)?.days, tzOf(p), now) : ''))}
+          </dl>${optional(() => sunRow(p, now))}${optional(() => seaRow(p, now))}${optional(() => (p.ski || skiCountry(p) ? skiRow(p.ski, skiOf(p, now)?.days, tzOf(p), now) : ''))}
         <p class="stand">${c.fromForecast ? `Aus der Vorhersage für ${time(c.t, e.data.tz)} Uhr` : `Stand ${time(c.t, e.data.tz)} Uhr`}, geladen ${age(e.at, now)} · ${used === 'om' ? 'Open-Meteo' : SOURCES_LIST[used].text}</p></section>`;
     }
     if (days.length) {
@@ -914,7 +947,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const { act } = el.dataset;
   if (act === 'back') goBack();
-  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry' && source === 'auto' && ['forecast', 'dwd', 'met'].includes(el.dataset.what)) loadAuto(active(), true); else if (act === 'retry') ({ alerts, dwd, met, ski, avalanche, ...models }[el.dataset.what] ?? forecast).load(active(), true);
+  if (act === 'retry' && el.dataset.what === 'tide') { const p = active(); loadTides(p, true).then(() => onChange(p)); render(); } else if (act === 'retry' && source === 'auto' && ['forecast', 'dwd', 'met'].includes(el.dataset.what)) loadAuto(active(), true); else if (act === 'retry') ({ alerts, sea, dwd, met, ski, avalanche, ...models }[el.dataset.what] ?? forecast).load(active(), true);
   if (act === 'ski-edit') { skiEdit = true; render(); }
   if (act === 'ski-area') { const a = skiAreas?.list?.find((x) => x.n === el.dataset.name); if (a) setSki(active(), areaToSki(a)); }
   if (act === 'ski-off') { skiEdit = false; delete active().ski; savePlaces(); go('#/', true); }

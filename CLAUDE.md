@@ -21,7 +21,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
    `#/sonne`, erreichbar über die Zeile auf der Startseite und die Tagesseite, nicht mehr im Menü (Wunsch vom 30.12.2026)
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
-9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten`
+9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten` („Am Meer“);
+   dazu Strandwetter (Wunsch vom 01.01.2027): Wassertemperatur und Wellen
 10. Skiwetter (Wunsch vom 26.12.2026, zuerst Österreich): Berg und Tal getrennt, Neuschnee, bester Skitag, eigene Seite `#/ski`
 11. Umgebung (Wunsch vom 30.12.2026): Karte mit schönem und schlechtem Wetter (50, 150, 300, 500 km, ganzes Land) und „Wo ist es am schönsten?“ mit Rangliste, eigene Seite `#/umgebung` im Menü;
     eigener Standort und Vollbild (`#/umgebung/karte`) auf der Karte (Wunsch vom 31.12.2026)
@@ -111,6 +112,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Pegel steht unter CC BY-NC: nur nicht kommerziell nutzen. Gegen veröffentlichte Zeiten geprüft am 25.12.2026 (Cuxhaven, Norderney, Brisbane): höchstens
   12 Minuten und 0,2 m daneben. Ohne Windeinfluss, der Hinweis auf BSH bzw. BOM muss immer sichtbar bleiben. Pegel gilt bis 15 km, für Orte unter 30 m Höhe
   bis 40 km. Ostsee: Hub unter 0,35 m zählt als „kaum Gezeiten“.
+- Strandwetter (`js/sea.js`): `https://marine-api.open-meteo.com/v1/marine`, CORS geprüft am 01.01.2027, ohne Schlüssel, ein Abruf je Ort alle 3 Stunden, nur für Orte am Meer (`atCoast`). Werte enden nach gut 9 Tagen, im Binnenland sind alle leer (kein Ausfall).
+  Die Wellen gelten für das offene Wasser vor der Küste, nicht für die Brandung am Strand. Strömung kennt die App nicht, der Hinweis bleibt sichtbar, und eine Einschätzung „sicher zum Baden“ darf es NIE geben.
+  An der Ostsee (Pegel ohne Gezeiten) zeigt die Seite nur Wasser und Wellen. Genauigkeit nicht gegen Messwerte geprüft.
 - Vorhersagegenauigkeit (`js/accuracy.js`): Streuung der Höchstwerte aus fünf Modellen, ein Abruf je Ort alle 3 Stunden, bei Ausfall
   „unbekannt“. Formel geeicht am 25.12.2026 (53 Stationen in Deutschland, 28 in Australien, 23 Vorhersagen von September bis Dezember
   2026, ECMWF gegen Messwerte): 81 bzw. 78 % der Fälle lagen innerhalb der Angabe, Ziel 80 %. Sommer in Deutschland ist nicht geprüft.

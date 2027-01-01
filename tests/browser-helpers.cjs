@@ -41,6 +41,15 @@ exports.wind = (nowMs, url) => {
     wind_speed_10m: time.map((_, i) => 30 + (lat - 51) * 5 + i), wind_direction_10m: time.map(() => 270), wind_gusts_10m: time.map((_, i) => 60 + (lat - 51) * 5 + i) } }));
 };
 
+/** Nachgestellte Antwort des Meeresdienstes: 10 Tage ab örtlicher Mitternacht, wie echt nach gut 9 Tagen leer. none: Ort ohne offenes Wasser */
+exports.sea = (nowMs, tz = 'Europe/Berlin', url = 'http://x', none = false) => {
+  const q = new URL(url).searchParams;
+  const day = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));
+  let start = Math.floor(nowMs / 3600000) * 3600; while (day(start - 3600) === day(nowMs / 1000)) start -= 3600;
+  const time = Array.from({ length: 240 }, (_, i) => start + i * 3600); const at = (f) => time.map((_, i) => (none || i > 227 ? null : f(i)));
+  return { latitude: Number(q.get('latitude')) + 0.05, longitude: Number(q.get('longitude')), hourly: { time, wave_height: at((i) => 1 + (i % 24) / 20 + Math.floor(i / 24) / 10), wave_direction: at(() => 135), wave_period: at(() => 7.8), sea_surface_temperature: at((i) => 20.6 + Math.floor(i / 24) / 5) } };
+};
+
 /** Nachgestellte Open-Meteo-Antwort (timeformat=unixtime), 16 Tage ab örtlicher Mitternacht. */
 exports.forecast = (nowMs, tz = 'Europe/Berlin', url = 'http://x') => {
   const shift = { ecmwf_ifs: 10, ukmo_seamless: 20, icon_seamless: 30, gfs_seamless: 40 }[new URL(url).searchParams.get('models')] ?? 0; // je Modell andere Temperatur

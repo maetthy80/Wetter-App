@@ -169,6 +169,12 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .dots { display: inline-flex; gap: .2rem; vertical-align: middle; }
 .dots i { width: .5rem; height: .5rem; border-radius: 50%; border: 1.5px solid var(--muted); } .dots .on { background: var(--accent); border-color: var(--accent); }
 .days .dots { display: flex; justify-content: center; margin-top: .35rem; }
+/* Strandwetter */
+.sea { padding: .8rem 1rem .5rem; margin: .6rem 0; } .sea dl { display: flex; gap: .3rem 2rem; margin: 0; } .sea dt { color: var(--muted); font-size: .85rem; } .sea dd { margin: 0; font-size: 1.5rem; font-weight: 700; line-height: 1.2; white-space: nowrap; } .sea small { color: var(--muted); font-size: .8rem; font-weight: 400; }
+.sea table { width: 100%; margin-top: .6rem; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; } .sea th, .sea td { padding: 0; height: 2rem; text-align: right; border-top: 1px solid var(--line); } .sea thead th { color: var(--muted); font-size: .8rem; }
+.sea tr > :first-child { width: 5.6rem; text-align: left; white-space: nowrap; } .sea .stand { margin: .5rem 0 0; }
+.sea.is-loading { min-height: 15.5rem; color: var(--muted); }
+.with-sea td span { display: block; } .with-sea td:nth-last-child(2) { white-space: nowrap; }
 /* Gezeiten */
 .now-sky small { flex: 0 0 100%; color: var(--muted); font-size: .8rem; }
 .tide-icon { flex: none; width: 2rem; height: 2rem; fill: none; stroke: var(--rain); stroke-width: 2; stroke-linecap: round; }

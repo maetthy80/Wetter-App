@@ -31,7 +31,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', around: (u) => H.around(page.t, u, place?.tz), town: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', sea: (u) => ({ json: H.sea(page.t, place?.tz, u) }), around: (u) => H.around(page.t, u, place?.tz), town: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route('https://api.open-meteo.com/v1/elevation**', answer('elevation'));
@@ -40,6 +40,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   await page.route('https://geocoding-api.open-meteo.com/v1/get**', answer('town'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.has('elevation'), answer('ski'));
+  await page.route('https://marine-api.open-meteo.com/**', answer('sea'));
   await page.route('https://api.met.no/**', answer('met'));
   await page.route('https://static.avalanche.report/**', answer('avalanche'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
@@ -363,13 +364,37 @@ const tests = {
     await q.done();
     for (const [place, text] of [[KASSEL, 'keinen Pegel'], [{ ...CUX, name: 'Kiel', lat: 54.32, lon: 10.14 }, 'kaum Gezeiten']]) {
       const o = await open(b, url, { place }); await o.sees('.now', 'Sonnenaufgang'); await o.waitForTimeout(300);
-      assert.equal(await o.locator('.now-sky').count(), 1, `${place.name}: keine Zeile`);
+      assert.equal(await o.locator('.now-sky').count(), place === KASSEL ? 1 : 2, `${place.name}: Zeile nur am Meer`);
       await o.evaluate(() => { location.hash = '#/gezeiten'; }); await o.sees('#view-tide', text); await o.done();
     }
     const s = await open(b, url, { place: { ...CUX, name: 'Fremantle', lat: -32.05, lon: 115.74, tz: 'Australia/Perth' }, width: 320, hash: '#/gezeiten' });
     await s.sees('#view-tide', 'BOM'); assert.ok(await s.evaluate(() => document.documentElement.scrollWidth) <= 320);
     assert.ok(await s.evaluate(() => [...document.querySelectorAll('.tide-list li')].every((li) => { const [, a, c] = [...li.children].map((x) => x.getBoundingClientRect()); const r = document.createRange(); r.selectNodeContents(li.children[1]); return r.getBoundingClientRect().right <= c.left && a.height < 40; })), 'Name und Uhrzeit überlappen nicht');
     await s.done();
+  },
+
+  async 'Strandwetter: Wellen und Wasser, nur am Meer, Ausfall, Fluss und Datenende'(b, url) {
+    const ORT = { id: 'u', name: 'Ulladulla', region: 'New South Wales, Australien', lat: -35.36, lon: 150.47, tz: 'Australia/Sydney', elev: 20 };
+    const at = (place) => { const asked = []; return [asked, { sea: (u) => { asked.push(u); return { json: H.sea(NOW, place.tz, u) }; } }]; };
+    // In Ulladulla ist es 01:30 Uhr am 26.12.
+    const [asked, mocks] = at(ORT); const p = await open(b, url, { place: ORT, width: 320, mocks });
+    await p.sees('.now', 'Wasser 21° · Wellen 1,1 m'); await p.locator('.now-sky').nth(1).click(); await p.sees('#view-tide', 'Am Meer'); await p.sees('.sea', 'alle 8 Sek., aus Südost'); await p.sees('.sea', 'Strömung unbekannt');
+    const rows = async () => Object.fromEntries((await p.locator('.sea tbody tr').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').split(/ (?=[–−\d])/)).map(([k, ...v]) => [k, v]));
+    assert.deepEqual((await rows())['Wellen m'], ['1,4', '1,6', '1,7', '1,9', '2,0']); assert.deepEqual(Object.keys(await rows()).sort(), ['Böen km/h', 'Luft', 'UV', 'Wellen m']);
+    assert.match((await p.locator('.tide-days tbody tr').first().innerText()).replace(/\s+/g, ' '), /2,0 m/); // 1 + 19/20 am höchsten bis 20 Uhr
+    await p.click('.day-head a'); await p.sees('.sea', '1,5 bis 2,1 m'); assert.equal(await p.locator('.sea small').filter({ hasText: 'Sek.' }).count(), 0, 'kein aktueller Stand an anderen Tagen');
+    await p.locator('.tide-days a').last().click(); await p.sees('#view-tide', '8. Januar'); assert.equal(await p.locator('.sea').count(), 0, 'nach gut 9 Tagen keine erfundenen Werte'); assert.match((await p.locator('.tide-days tbody tr').last().innerText()), /–/);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320); assert.equal(asked.length, 1, 'ein Abruf für alles');
+    // Ausfall: alte Werte mit Alter, nie stillschweigend
+    p.m.sea = () => ({ status: 500 }); await p.later(4 * 3600000); await p.goto(`${url}?aus#/gezeiten`); await p.sees('#view-tide', 'Wellen und Wassertemperatur konnten nicht geladen werden'); await p.sees('#view-tide', 'vor 4 Std.'); await p.sees('.sea', 'Wasser'); await p.sees('#view-tide', 'Hochwasser'); await p.done();
+    const none = await open(b, url, { place: ORT, mocks: { sea: () => ({ status: 429 }) } }); await none.sees('.now', 'Wasser – · Wellen –'); await none.evaluate(() => { location.hash = '#/gezeiten'; }); await none.sees('#view-tide', 'Abfragelimit');
+    none.m.sea = (u) => ({ json: H.sea(NOW, ORT.tz, u) }); await none.click('[data-what=sea]'); await none.sees('.sea', '21°'); await none.done();
+    // Pegel am Fluss: Gezeiten ja, Wellen gibt es dort nicht
+    const river = await open(b, url, { place: { id: 'h', name: 'Hamburg', region: 'Hamburg, Deutschland', lat: 53.55, lon: 9.97, tz: 'Europe/Berlin', elev: 6 }, mocks: { sea: (u) => ({ json: H.sea(NOW, 'Europe/Berlin', u, true) }) } });
+    await river.sees('.now', 'wasser'); await river.waitForFunction(() => !document.querySelector('.now').innerText.includes('Wellen')); await river.evaluate(() => { location.hash = '#/gezeiten'; }); await river.sees('#view-tide', 'Hochwasser'); assert.equal(await river.locator('.sea').count(), 0); assert.ok(!(await river.locator('#view-tide').innerText()).includes('Wellen')); await river.done();
+    const KIEL = { ...ORT, name: 'Kiel', region: 'Schleswig-Holstein, Deutschland', lat: 54.32, lon: 10.14, tz: 'Europe/Berlin', elev: 5 };
+    const kiel = await open(b, url, { place: KIEL }); await kiel.sees('.now', 'Wellen'); await kiel.locator('.now-sky').nth(1).click(); await kiel.sees('.sea', 'm'); await kiel.sees('.tide-days', 'Wasser'); await kiel.sees('#view-tide', 'kaum Gezeiten'); await kiel.done();
+    const [inland, m2] = at(KASSEL); const ks = await open(b, url, { mocks: m2 }); await ks.sees('.now', '4°'); await ks.waitForTimeout(400); assert.equal(inland.length, 0, 'Binnenland: kein Abruf'); await ks.done();
   },
 
   async 'Ski: einrichten, Berg und Tal, bester Tag, Ausfall, nur in den Bergen'(b, url) {
