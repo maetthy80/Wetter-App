@@ -31,7 +31,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 48;
+const VERSION = 49;
 const VERSION_DATE = '02.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -259,7 +259,8 @@ function renderBeach(p, day) {
   else {
     const { station } = entry;
     const e = sea.get(p);
-    const weather = shown(p).e?.data;
+    const sky = shown(p).e;
+    const weather = sky?.data;
     const ids = sourcesFor(station.c);
     const fresh = (pick) => (id) => { // undefined = gibt es hier nicht, 'wait' = lädt, null = unbekannt
       if (!ids.includes(id) || !isToday) return undefined;
@@ -271,7 +272,7 @@ function renderBeach(p, day) {
     const problems = failed.map(([s, what, label]) => { const x = s.get(p); return `<div class="notice bad" role="alert"><strong>Nicht erreichbar: ${label}.</strong> ${esc(x.error.message)}. ${
       x.data ? `Du siehst Daten von ${dateTime(x.at, tz, now)} Uhr (${age(x.at, now)}).` : ''}<br>${retryBtn(what)}</div>`; }).join('');
     const t = tideOf(p, now);
-    body = `${head}${problems}${!e || (e.loading && !e.data) ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : optional(() => beachHtml({ hours: e.data ?? [], weather: weather?.hours, key, tz, now: isToday ? now : null,
+    body = `${head}${sky?.data || sky?.error ? forecastNotice(p, now) : ''}${problems}${!e || (e.loading && !e.data) ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : optional(() => beachHtml({ hours: e.data ?? [], weather: weather?.hours, key, tz, now: isToday ? now : null,
       link: station.c === 'AU' ? beachUrl(p, beaches) : null, buoy: fresh((d) => freshBuoy(d, now))('buoy'), gauge: fresh((d) => freshGauge(d, now, seaNow(e.data, now)?.temp))('gauge'), beach: fresh((d) => freshBeach(d, now, tz))('noaa'), credits: ids.map((id) => BEACH_SOURCES[id].credit) }))}${
       t?.events ? `<a class="card link-row" href="#/gezeiten/${key}">${tideText(t.events, key, tz)}<span class="chev" aria-hidden="true">›</span></a>` : ''}<a class="card link-row" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a>${
       optional(() => beachDays({ hours: e?.data ?? [], weatherDays: weather ? buildDays(weather, now) : null, tz, key, days }))}`;
