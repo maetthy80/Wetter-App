@@ -114,11 +114,16 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   bis 40 km. Ostsee: Hub unter 0,35 m zählt als „kaum Gezeiten“.
 - Strandwetter (`js/sea.js`): `https://marine-api.open-meteo.com/v1/marine`, CORS geprüft am 01.01.2027, ohne Schlüssel, ein Abruf je Ort alle 3 Stunden, nur für Orte am Meer (`atCoast`). Werte enden nach gut 9 Tagen, im Binnenland sind alle leer (kein Ausfall).
   Die Wellen gelten für das offene Wasser vor der Küste, nicht für die Brandung am Strand. Strömung kennt die App nicht, der Hinweis bleibt sichtbar, und eine Einschätzung „sicher zum Baden“ darf es NIE geben.
-  An der Ostsee (Pegel ohne Gezeiten) zeigt die Seite nur Wasser und Wellen. Genauigkeit nicht gegen Messwerte geprüft.
+  An der Ostsee (Pegel ohne Gezeiten) zeigt die Seite nur Wasser und Wellen.
   Rückmeldung vom 02.01.2027 (Hyams Beach, Jervis Bay): Die App zeigte 1,0 m, am Strand war es ruhig, der Rechenpunkt liegt gut 5 km entfernt mitten in der Bucht. Deshalb heißt der Wert überall „offenes Meer“ (Wunsch des Nutzers),
   andere Modelle lagen für denselben Punkt bei 1,2 bis 1,7 m. Keinen Strandwert schätzen.
 - Wellen am Strand (`js/beachsafe.js`, 02.01.2027): nur ein Link zu BeachSafe (Surf Life Saving Australia, 0,29 m für Hyams Beach), nur wenn der Pegel in Australien liegt (`station.c`). Werte übernehmen geht nicht: kein CORS auf der Strandseite (geprüft am 02.01.2027),
   keine Erlaubnis gefunden; Nutzungsbedingungen auf sls.com.au waren nicht lesbar. Werte erst mit schriftlicher Erlaubnis übernehmen. Adressen in `data/beaches-au.json` (nur Ortsnamen aus der veröffentlichten Seitenliste, `tools/build-beaches.mjs`), erst auf der Seite „Am Meer“ geladen.
+- Recherche Strandwerte (02.01.2027, noch nicht in der App): Einen weltweiten, freien Dienst mit Wellenhöhe je Strand gibt es nach dieser Suche nicht. Aus dem Browser nutzbar (CORS geprüft), ohne Schlüssel: gemessene Wellen von rund 70 australischen Bojen,
+  stündlich, CC BY 4.0 (`https://geoserver-123.aodn.org.au/geoserver/ows`, WFS, Ebene `aodn:aodn_wave_nrt_v2_timeseries_map`, mit `cql_filter` auf Gebiet und Zeit 2,5 KB; die nächste zu Hyams Beach liegt 82 km entfernt) und je Strand in den USA Brandung, Strömungsrisiko, UV und
+  Wassertemperatur als Text (`https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/marine_beachforecast_summary/MapServer/0/query`, NOAA). Nicht nutzbar ohne eigenen Server: Beachwatch NSW (Wasserqualität, CC BY 4.0, kein CORS),
+  NSW Nearshore Wave Tool (alle 250 m vor der Küste, CC BY 4.0, aber Anmeldung nötig, kein CORS, am 02.01. „Certificate Expired“), EEA Badegewässer (403). IPMA (Portugal, CORS frei) nennt nur wenige Küstenpunkte.
+  Wert „offenes Meer“ gegen 40 Bojen verglichen (ein Zeitpunkt, 02.01.2027): im Mittel 0,27 m daneben, in geschützten Buchten deutlich zu hoch (King George Sound 1,5 statt 0,6 m, Dutton Way 1,1 statt 0,5 m).
 - Vorhersagegenauigkeit (`js/accuracy.js`): Streuung der Höchstwerte aus fünf Modellen, ein Abruf je Ort alle 3 Stunden, bei Ausfall
   „unbekannt“. Formel geeicht am 25.12.2026 (53 Stationen in Deutschland, 28 in Australien, 23 Vorhersagen von September bis Dezember
   2026, ECMWF gegen Messwerte): 81 bzw. 78 % der Fälle lagen innerhalb der Angabe, Ziel 80 %. Sommer in Deutschland ist nicht geprüft.
