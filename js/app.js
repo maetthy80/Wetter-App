@@ -15,6 +15,7 @@ import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
 import { TIDE_DATA, atCoast, pickTide, tideMatters, tideModel, tilesFor } from './tides.js';
 import { flatHtml, tideHtml, tideRow, tideText } from './tide-view.js';
+import { beachUrl } from './beachsafe.js';
 import { parseSea, seaHtml, seaNow, seaUrl, waveText } from './sea.js';
 import { avKey, fetchAvalanche, parseAvalanche, statesOf, withAvalanche } from './avalanche.js';
 import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
@@ -28,8 +29,8 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 46;
-const VERSION_DATE = '01.01.2027';
+const VERSION = 47;
+const VERSION_DATE = '02.01.2027';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -176,7 +177,17 @@ async function loadTides(p, force = false) {
 function loadSea(p, force = false) {
   const station = tides.get(placeKey(p))?.station;
   const { view } = route();
+  if (view === 'tide' && station?.c === 'AU') loadBeaches();
   if (view === 'tide' ? station : view === 'home' && atCoast(station, elevationOf(p))) sea.load(p, force);
+}
+
+/** Adressen der Strandorte bei BeachSafe, nur in Australien und erst auf der Seite "Am Meer". Bis dahin führt der Link zum Bundesstaat */
+let beaches = null;
+let beachesAsked = false;
+function loadBeaches() {
+  if (beachesAsked) return;
+  beachesAsked = true;
+  getJson('./data/beaches-au.json').then((list) => { beaches = list; render(); }).catch(() => { beachesAsked = false; });
 }
 
 /** Kurzangabe für die Startseite. null = keine Werte für diesen Ort, '…' lädt, '–' fehlt */
@@ -231,8 +242,8 @@ function renderTide(p, day) {
     const e = sea.get(p);
     const waves = e?.data ?? [];
     const problem = e?.error ? `<div class="notice bad" role="alert"><strong>Wellen und Wassertemperatur konnten nicht geladen werden.</strong> ${esc(e.error.message)}. ${
-      e.data ? `Du siehst Daten von ${dateTime(e.at, tz, now)} Uhr (${age(e.at, now)}).` : ''}<br>${retryBtn('sea')}</div>` : !e?.data ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : '';
-    const beach = optional(() => seaHtml({ hours: waves, weather: shown(p).e?.data?.hours, key, tz, now: key === today ? now : null }));
+      e.data ? `Du siehst Daten von ${dateTime(e.at, tz, now)} Uhr (${age(e.at, now)}).` : ''}<br>${retryBtn('sea')}</div>` : !e?.data ? `<p class="card sea is-loading${entry.station.c === 'AU' ? ' with-beach' : ''}">Wellen werden geladen …</p>` : '';
+    const beach = optional(() => seaHtml({ hours: waves, weather: shown(p).e?.data?.hours, key, tz, now: key === today ? now : null, beach: entry.station.c === 'AU' ? beachUrl(p, beaches) : null }));
     const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i));
     body = problem + beach + (entry.station.flat ? flatHtml({ sea: waves, tz, key, days }) : optional(() => tideHtml({ ...tideOf(p, now), key, now, sea: waves })) || '<p class="notice bad">Die Gezeiten lassen sich gerade nicht berechnen.</p>');
     body = `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}<h2>Am Meer <small>${rel === 'Heute' || rel === 'Morgen' ? `${rel}, ` : ''}${dayDateLong(key)}</small></h2>${nav(addDays(key, 1), '›', 'Nächster Tag')}</div>${body}`;

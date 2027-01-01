@@ -35,8 +35,8 @@ export function seaDay(hours, key, tz) {
   return { lo: waves.length ? Math.min(...waves) : null, hi: waves.length ? Math.max(...waves) : null, temp: warm.find((h) => hourOf(h.t, tz) >= 14)?.temp ?? warm.at(-1)?.temp ?? null };
 }
 
-/** Karte für einen Tag. weather: Stunden der Wettervorhersage, now = null an anderen Tagen */
-export function seaHtml({ hours, weather, key, tz, now }) {
+/** Karte für einen Tag. weather: Stunden der Wettervorhersage, now = null an anderen Tagen, beach: Adresse bei BeachSafe (nur Australien) */
+export function seaHtml({ hours, weather, key, tz, now, beach = null }) {
   const day = seaDay(hours, key, tz);
   const cur = now === null ? null : seaNow(hours, now);
   if (!day && !cur) return '';
@@ -51,9 +51,10 @@ export function seaHtml({ hours, weather, key, tz, now }) {
     const cells = cols.map(value);
     return cells.every((v) => v === '–') ? '' : `<tr><th scope="row">${name}${unit ? ` <small>${unit}</small>` : ''}</th>${cells.map((v, i) => `<td${title(cols[i])}>${v}</td>`).join('')}</tr>`;
   };
-  return `<section class="card sea" aria-label="Strandwetter"><dl><div><dt>Wasser</dt><dd>${int(cur?.temp ?? day?.temp)}°</dd></div><div><dt>Wellen</dt><dd>${cur ? waveText(cur.wave) : range} m</dd>${more}</div></dl>
+  return `<section class="card sea" aria-label="Strandwetter"><dl><div><dt>Wasser</dt><dd>${int(cur?.temp ?? day?.temp)}°</dd></div><div><dt>Wellen offenes Meer</dt><dd>${cur ? waveText(cur.wave) : range} m</dd>${more}</div>${
+      beach ? `<div><dt>Wellen am Strand</dt><dd class="at-beach"><a href="${beach}" target="_blank" rel="noopener">BeachSafe<span aria-hidden="true"> ›</span></a></dd></div>` : ''}</dl>
     <table><thead><tr><th scope="col">Uhr</th>${cols.map((c) => `<th scope="col">${c.x}</th>`).join('')}</tr></thead><tbody>${
       row('Wellen', 'm', (c) => waveText(c.sea?.wave))}${row('Luft', '', (c) => (c.sky ? `${int(c.sky.temp)}°` : '–'))}${
       row('Böen', 'km/h', (c) => int(c.sky?.gust))}${row('UV', '', (c) => int(c.sky?.uv), (c) => (c.sky?.uv ? ` title="${uvText(c.sky.uv)}"` : ''))}</tbody></table>
-    <p class="stand">Vor der Küste · Strömung unbekannt · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p></section>`;
+    <p class="stand">Strömung unbekannt · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p></section>`;
 }

@@ -21,8 +21,8 @@ export function tideRow(station, events, tz, now, sea) {
   const next = events?.filter((e) => e.t > now).slice(0, 2);
   const cell = (e) => `<div><dt>${NAME[e.high]}${dayKey(e.t + 30, tz) === today ? '' : ' morgen'}</dt><dd>${arrow(e.high)}${clock(e.t, tz)} Uhr</dd></div>`;
   const wait = '<div><dt>Hochwasser</dt><dd>…</dd></div><div><dt>Niedrigwasser</dt><dd>…</dd></div>';
-  const cells = station.h ? (next ? next.map(cell).join('') : wait) : `<div><dt>Wasser</dt><dd>${sea.temp}</dd></div><div><dt>Wellen</dt><dd>${sea.wave}</dd></div>`;
-  const more = [station.h && sea ? `Wasser ${sea.temp} · Wellen ${sea.wave}` : '', station.h && station.km >= 10 ? where(station) : ''].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
+  const cells = station.h ? (next ? next.map(cell).join('') : wait) : `<div><dt>Wasser</dt><dd>${sea.temp}</dd></div><div><dt>Offenes Meer</dt><dd>${sea.wave}</dd></div>`;
+  const more = [station.h && sea ? `Wasser ${sea.temp} · Offenes Meer ${sea.wave}` : '', station.h && station.km >= 10 ? where(station) : ''].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
   return `<a class="now-sky" href="#/gezeiten"><dl>${cells}${more}</dl>${WAVES}<span class="sr">Mehr zum Meer</span><span class="chev" aria-hidden="true">›</span></a>`;
 }
 
@@ -60,7 +60,7 @@ function daysTable({ events, sea, tz, key, days }) {
   const times = (list) => list.map((e) => `<span>${clock(e.t, tz)}</span>`).join('') || '–';
   const all = days.map((k) => [k, sea.length ? seaDay(sea, k, tz) : null]);
   const withSea = all.some(([, s]) => s);
-  const heads = [...(events ? ['Hoch&shy;wasser', 'Niedrig&shy;wasser'] : []), ...(withSea ? ['Wellen'] : []), ...(events || !withSea ? [] : ['Wasser'])];
+  const heads = [...(events ? ['Hoch&shy;wasser', 'Niedrig&shy;wasser'] : []), ...(withSea ? ['Offenes Meer'] : []), ...(events || !withSea ? [] : ['Wasser'])];
   const body = all.map(([k, s]) => {
     const d = events && onDay(events, k, tz);
     const cells = [...(d ? [times(d.filter((e) => e.high)), times(d.filter((e) => !e.high))] : []), ...(withSea ? [s ? `${waveText(s.hi)} m` : '–'] : []), ...(events || !withSea ? [] : [s?.temp == null ? '–' : `${Math.round(s.temp)}°`])];
