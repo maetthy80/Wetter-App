@@ -145,5 +145,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
+- Texte am Seitenende auf ein Minimum (Wunsch vom 01.01.2027): höchstens eine kurze Zeile, alles Weitere zum Aufklappen mit `info()` aus `js/info.js` (merkt sich, was offen ist). Alle Quellen und Lizenzen stehen eingeklappt auf der
+  Startseite (`sourcesHtml`). Sicherheitshinweise (Gezeiten, Lawinen, Lifte, „grau: unbekannt“) bleiben sichtbar.
 - Breite im Browsertest gegen die echte Breite prüfen, `innerWidth` wächst mobil beim Überlaufen mit.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright), mit einem Teil des Testnamens dahinter laufen nur diese, mit `TEIL=1` bis `3` davor je ein Drittel (alle drei gleichzeitig: rund 30 Sekunden).

@@ -8,6 +8,7 @@ import { parseRadar, radarUrl } from './radar-data.js';
 import { RAINVIEWER_INDEX, hasDwdRadar, parseRainviewer } from './radar-abroad.js';
 import { RadarView } from './radar-view.js';
 import { findPlaces } from './search.js';
+import { info } from './info.js';
 import { Service, drop, getJson, nowSec, placeKey, read, storedKeys, write } from './store.js';
 import { moonNow, skyHtml, sunText, sunTimes } from './sky-view.js';
 import { DEFAULT_TZ, addDays, age, dateTime, endTime, dayDate, dayDateLong, dayKey, dayName, startOfDay, time, tzShort } from './time.js';
@@ -25,7 +26,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 42;
+const VERSION = 43;
 const VERSION_DATE = '01.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -305,7 +306,7 @@ const tzOf = (p) => forecast.get(p)?.data?.tz ?? p.tz ?? Object.values(models).m
 /** Auswahlmenü: Name im Menü, Beschreibung darunter, Dienst */
 const SOURCES_LIST = {
   auto: { group: '', name: 'Automatisch (empfohlen)' },
-  om: { group: 'Open-Meteo', name: 'Beste Mischung', text: 'Open-Meteo, beste Mischung', note: 'Open-Meteo wählt für jeden Ort selbst die passenden Modelle. Ohne Ersatz bei einem Ausfall.', service: forecast },
+  om: { group: 'Open-Meteo', name: 'Beste Mischung', text: 'Open-Meteo, beste Mischung', note: 'Wählt je Ort die passenden Modelle. Ohne Ersatz bei Ausfall.', service: forecast },
   ecmwf: { group: 'Open-Meteo', name: 'ECMWF (Europa)', text: 'Modell ECMWF', note: 'Weltweites Modell aus Europa, Raster 9 km.', service: models.ecmwf },
   ukmo: { group: 'Open-Meteo', name: 'UKMO (Großbritannien)', text: 'Modell UKMO', note: 'Britisches Modell, weltweit Raster 10 km.', service: models.ukmo },
   icon: { group: 'Open-Meteo', name: 'ICON (Deutschland)', text: 'Modell ICON', note: 'Modell des DWD, in Mitteleuropa feiner, weltweit Raster 11 km.', service: models.icon },
@@ -571,16 +572,16 @@ function tzNote(p, now) {
     `<p class="stand">Alle Wetterzeiten in Ortszeit, dort ist es jetzt ${time(now, tz)} Uhr.</p>`;
 }
 
-const SOURCES = `<footer class="sources">
-  <p>Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), Deutscher Wetterdienst über Bright Sky (Symbole abgeleitet) oder <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0, umgerechnet) · Ortssuche: Open-Meteo, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></p>
-  <p>Warnungen und Radar: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> · Radar umprojiziert und eingefärbt</p>
-  <p>Radar im Ausland: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (neu eingefärbt, Mengen geschätzt, Vorhersage von der App berechnet)</p>
-  <p>Orte der Umgebungskarte: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0, Auswahl), deutsche Namen von Natural Earth</p>
-  <p>Sonne und Mond: auf dem Gerät berechnet</p>
-  <p>Gezeiten: auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>
-  <p>Skiwetter bei Ausfall von Open-Meteo: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0) und Deutscher Wetterdienst</p>
-  <p>Lawinenstufen: Lawinenwarndienste der österreichischen Bundesländer, über <a href="https://avalanche.report/" target="_blank" rel="noopener">avalanche.report</a> (CC BY 4.0, gekürzt) · Skigebiete: <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap</a> aus OpenStreetMap (ODbL)</p>
-  <p>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
+/** Lizenzen verlangen die Nennung, deshalb steht alles hier, aber eingeklappt */
+const sourcesHtml = () => `<footer class="sources">${info('sources', `
+  <p><b>Wetter:</b> <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0, umgerechnet), <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> (Symbole abgeleitet)</p>
+  <p><b>Warnungen und Radar:</b> Deutscher Wetterdienst über Bright Sky, Radar umprojiziert und eingefärbt. Beim Abspielen berechnet die App Zwischenbilder, angehalten siehst du das echte Bild.</p>
+  <p><b>Radar im Ausland:</b> <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>, neu eingefärbt. Mengen sind aus dem Bild geschätzt, feiner Niesel kann fehlen. Die Vorhersage berechnet die App aus der Zugrichtung, neue Schauer fehlen darin.</p>
+  <p><b>Karten:</b> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</p>
+  <p><b>Orte:</b> <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0, Auswahl), Suche über Open-Meteo, deutsche Namen von Natural Earth</p>
+  <p><b>Gezeiten:</b> auf dem Gerät berechnet mit <a href="https://github.com/openwatersio/neaps" target="_blank" rel="noopener">Neaps</a>, Pegeldaten <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">TICON-4</a> (Hart-Davis u. a. 2025, CC BY 4.0, teils CC BY-NC 4.0, gekürzt), NOAA, Kartverket, CHS</p>
+  <p><b>Sonne und Mond:</b> auf dem Gerät berechnet</p>
+  <p><b>Ski:</b> Lawinenstufen der österreichischen Lawinenwarndienste über <a href="https://avalanche.report/" target="_blank" rel="noopener">avalanche.report</a> (CC BY 4.0, gekürzt), Skigebiete <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap</a> aus OpenStreetMap (ODbL)</p>`, 'Quellen: Open-Meteo, DWD, MET Norway …')}
   <p id="version">App-Fassung ${VERSION} vom ${VERSION_DATE}</p>
 </footer>`;
 
@@ -648,16 +649,16 @@ function renderHome(p) {
       const far = days.slice(hourly).map((d, i) => row(d, i + hourly));
       html += `<section aria-label="Tagesübersicht"><h2>${near.length === 1 ? '1 Tag' : `${near.length} Tage`} <small>Tag antippen für alle Stunden</small></h2><ul class="card days">${near.join('')}</ul>
         ${far.length ? `<h2>Danach <small>nur grober Trend, ohne Stundenwerte</small></h2><ul class="card days">${far.join('')}</ul>` : ''}
-        <p class="stand">Das Symbol zeigt das Wetter von 7 bis 20 Uhr. ${days.some((d) => gustLevel(d.dayGust)) ? gustKey : ''}</p>
-        ${levels.some(Boolean) ? `<p class="stand">Vorhersagegenauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
-        ${days.length < DAYS_SHOWN ? `<p class="stand">Diese Quelle reicht hier nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
+        <p class="stand">Symbole: 7 bis 20 Uhr. ${days.some((d) => gustLevel(d.dayGust)) ? gustKey : ''}</p>
+        ${levels.some(Boolean) ? `<p class="stand">Genauigkeit: ${[3, 2, 1].map((l) => `${dots(l)} ${LEVEL_TEXT[l]}`).join(' · ')}</p>` : ''}
+        ${days.length < DAYS_SHOWN ? `<p class="stand">Die Quelle reicht nur ${days.length === 1 ? '1 Tag' : `${days.length} Tage`} weit.</p>` : ''}</section>`;
     } else html += '<p class="notice bad">Die gespeicherte Vorhersage ist abgelaufen.</p>';
     // Quelle erst nach den Tagen: Das Wetter zuerst, und die später geladene Station verschiebt nichts mehr
     html += picked + tzNote(p, now);
     picked = '';
   }
   html += picked; // ohne Vorhersage bleibt die Auswahl trotzdem erreichbar
-  setHtml($('view-home'), html + SOURCES);
+  setHtml($('view-home'), html + sourcesHtml());
 }
 
 // ---------- Vorhersagegenauigkeit ----------
@@ -678,7 +679,7 @@ function accuracyHtml(p, key, day, now) {
       : `${a.wet === a.ofWet ? `Alle ${a.ofWet} Modelle erwarten` : `${a.wet} von ${a.ofWet} Modellen ${a.wet === 1 ? 'erwartet' : 'erwarten'}`} Regen (ab 1 mm).`;
   return `<section class="card acc" aria-label="Vorhersagegenauigkeit"><p><strong>Vorhersagegenauigkeit: ${LEVEL_TEXT[a.level]}</strong> ${dots(a.level)}</p>
     <p>Höchstwert laut ${a.n} Modellen ${same ? `${int(a.lo)}°` : `${int(a.lo)}° bis ${int(a.hi)}°`}. ${rain}</p>
-    <p class="stand">In ähnlichen Fällen lag der Höchstwert 8 von 10 Mal höchstens ${about(a.error)} daneben.</p></section>`;
+    <p class="stand">Erfahrungsgemäß 8 von 10 Mal höchstens ${about(a.error)} daneben.</p></section>`;
 }
 
 // ---------- Tagesansicht ----------
@@ -699,12 +700,17 @@ function hourMore(h, range) {
   return cells.length ? `<dl>${cells.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : 'Diese Quelle liefert keine weiteren Angaben.';
 }
 
+/** Erklärungen unter dem Tag, nur was zur Quelle und zur Ansicht passt */
+const dayInfo = (used, parts) => `${parts ? '<p>So weit voraus gibt es nur einen groben Trend, deshalb keine einzelnen Stunden. Böen in km/h.</p>'
+  : '<p>Stunde antippen für gefühlte Temperatur, UV-Wert, Sonne und Wolken.</p><p>Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur, Wind, UV-Wert und Wolken zu Beginn, Regen, Böen, Sonne und Symbol für die ganze Stunde.</p><p>Der Pfeil zeigt, wohin der Wind weht.</p>'}<p>„mm“ enthält auch geschmolzenen Schnee.</p>${
+  used === 'dwd' ? '<p>Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.</p>' : ''}${
+  used === 'dwd' || used === 'met' ? '<p>Die „Spanne der Modelle“ stammt aus fünf anderen Modellen, die Temperatur kann deshalb daneben liegen.</p>' : ''}`;
+
 /** Zweite Woche: vier Tagesabschnitte statt Stunden */
 function partsHtml(d, tz) {
   return `<table class="hours parts"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter</span></th><th scope="col">Min.</th><th scope="col">Max.</th><th scope="col" class="grp">Risiko</th><th scope="col">mm</th><th scope="col" class="grp">Böen</th></tr></thead><tbody>${
     dayParts(d.hours, tz).map((x) => `<tr class="${rainClass(x.mm)}"><th scope="row">${x.name}<small>${x.from}–${x.to} Uhr</small></th><td class="ic">${icon(x.code, x.isDay, '', x.gust)}</td>
-      <td class="w">${int(x.min)}°</td><td class="t">${int(x.max)}°</td><td class="grp p">${x.prob === null ? '–' : `${int(x.prob)}<i>%</i>`}</td><td class="m">${mm(x.mm)}</td><td class="grp g${gustClass(x.gust)}">${int(x.gust)}</td></tr>`).join('')}</tbody></table>
-    <p class="stand">So weit voraus gibt es nur einen groben Trend. Deshalb zeigt die App hier keine einzelnen Stunden. Böen in km/h.</p>`;
+      <td class="w">${int(x.min)}°</td><td class="t">${int(x.max)}°</td><td class="grp p">${x.prob === null ? '–' : `${int(x.prob)}<i>%</i>`}</td><td class="m">${mm(x.mm)}</td><td class="grp g${gustClass(x.gust)}">${int(x.gust)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 const rainClass = (v) => (v === null || v < 0.1 ? '' : v < 1 ? ' r1' : v < 4 ? ' r2' : ' r3');
@@ -754,10 +760,10 @@ function renderDay(p, key) {
             <td class="grp w">${windArrow(h.dir)}${int(h.wind)}</td><td class="g${gustClass(h.gust)}">${int(h.gust)}</td></tr>${
             open ? `<tr class="more-row"><td colspan="7">${hourMore(h, range(h.t))}</td></tr>` : ''}`;
           }).join('')}</tbody></table>
-        <p class="stand">Stunde antippen für gefühlte Temperatur, UV-Wert, Sonne und Wolken. Die Zeile 14:00 gilt für 14 bis 15 Uhr: Temperatur, Wind, UV-Wert und Wolken zu Beginn, Regen, Böen, Sonne und Symbol für die ganze Stunde. Pfeil: Richtung, in die der Wind weht. „mm“ enthält auch geschmolzenen Schnee.</p>`;
+`;
       }
       html += `${optional(() => accuracyHtml(p, d.key, i, now))}${sourceHtml('day', p)}
-        <p class="stand">${used === 'dwd' ? 'Quelle: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky. Bei weniger als 50 % Risiko und unter 1 mm zeigt das Symbol die Bewölkung statt Regen.' : used === 'met' ? 'Quelle: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0), umgerechnet.' : 'Quelle: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'}${['dwd', 'met'].includes(used) ? '' : `, ${SOURCES_LIST[used].text}.`}${used === 'dwd' || used === 'met' ? ' Die „Spanne der Modelle“ stammt aus fünf anderen Modellen, die Temperatur kann deshalb daneben liegen.' : ''} Geladen ${age(e.at, now)}</p>${tzNote(p, now)}`;
+        <p class="stand">Quelle: ${used === 'dwd' ? '<a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> über Bright Sky' : used === 'met' ? '<a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0), umgerechnet' : `<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>${used === 'om' ? '' : `, ${SOURCES_LIST[used].text}`}`}, geladen ${age(e.at, now)}</p>${info('day', dayInfo(used, weekTwo))}${tzNote(p, now)}`;
     }
   } else html += sourceHtml('day', p);
   setHtml($('view-day'), html);
@@ -777,7 +783,7 @@ function renderPlaces() {
         <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg oder Eden Australien"></form>
       <div id="results" aria-live="polite"></div>
       <button type="button" class="btn" data-act="gps" id="gps">◎ Meinen Standort verwenden</button>
-      <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div>${SOURCES}`;
+      <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div>${sourcesHtml()}`;
     $('q').addEventListener('input', () => {
       search.text = $('q').value;
       clearTimeout(search.timer);

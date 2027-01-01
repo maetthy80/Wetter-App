@@ -216,7 +216,7 @@ export class WindView {
     else if (now - e.at > 3 * 3600) html = `<p class="notice bad">Windkarte ist alt: geladen ${age(e.at, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('wind-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('wind-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Vorhersage etwa alle ${Math.round(this.area.km / 5) * 5} km, dazwischen geschätzt. Berge und Täler können abweichen.`;
+    this.$('wind-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte etwa alle ${Math.round(this.area.km / 5) * 5} km, dazwischen geschätzt.`;
   }
 
   play() {

@@ -188,7 +188,7 @@ const tests = {
     let tiles = 0; let dwd = 0;
     const p = await open(b, url, { place: syd, hash: '#/radar', mocks: { rvIndex: rv.index, rvTile: (u) => { tiles++; return rv.tile(u); }, radar: () => { dwd++; return { status: 404, json: {} }; } } });
     await p.sees('#radar-time', '01:10 Uhr'); await p.sees('#radar-kind', 'letzte Messung'); await p.sees('#radar-here', 'ca. 5,6 mm/Std.');
-    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-ticks', '+1 Std.'); await p.sees('#radar-stand', 'aus der Zugrichtung geschätzt'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
+    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-ticks', '+1 Std.'); await p.sees('#radar-stand', 'Vorhersage und Mengen geschätzt'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
     await p.waitForTimeout(400);
     const res = await p.evaluate((cities) => {
       const c = document.querySelector('canvas.radar-layer'); const box = c.getBoundingClientRect(); const pin = document.querySelector('.pin').getBoundingClientRect();
@@ -234,7 +234,7 @@ const tests = {
   async 'Radar aktualisieren: Knopf, Rückkehr in die App, hängende Abfrage'(b, url) {
     let asked = 0; const at = (ms) => () => { asked++; return { json: radarJson(ms) }; };
     const p = await open(b, url, { hash: '#/radar', mocks: { radar: at(NOW) } });
-    await p.sees('#radar-time', '15:20 Uhr'); await p.sees('#radar-checked', 'neue Bilder alle 5 Minuten');
+    await p.sees('#radar-time', '15:20 Uhr'); await p.sees('#radar-checked', 'neues Bild alle 5 Min.');
     // Zweimal tippen direkt nach dem Laden: Antwort ohne neue Abfrage
     await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres Bild als 15:20 Uhr'); await p.click('#radar-reload'); assert.equal(asked, 1);
     await p.later(60000); await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres'); assert.equal(asked, 2, 'von Hand auch vor Ablauf der 5 Minuten');
@@ -456,7 +456,7 @@ const tests = {
     };
     const p = await setup(); await p.sees('.source', 'Angezeigt: DWD-Station Kassel-Calden, 277 m hoch'); await p.sees('.source', 'in Deutschland der DWD'); assert.equal(await p.text('.now .temp'), '21°');
     assert.deepEqual(p.n, { dwd: 1, om: 0, met: 0, elevation: 1 }, 'ein Abruf reicht, die Höhe entscheidet über die Station'); await p.reload(); await p.sees('.now', '21°'); assert.equal(p.n.elevation, 1, 'Höhe ist gemerkt');
-    await p.click('.days a'); await p.sees('#view-day', 'Die „Spanne der Modelle“ stammt aus fünf anderen Modellen'); await p.click('.back');
+    await p.click('.days a'); await p.click('#view-day .info summary'); await p.sees('#view-day', 'Die „Spanne der Modelle“ stammt aus fünf anderen Modellen'); await p.click('.back');
     // Kurzer Ausfall: DWD-Stand bleibt. Langer Ausfall: Open-Meteo springt sichtbar ein
     p.m.dwd = () => ({ status: 500 }); await p.later(3600000); await p.reload(); await p.sees('#view-home .bad', 'konnte nicht geladen werden'); assert.equal(await p.text('.now .temp'), '21°');
     await p.later(3 * 3600000); await p.reload(); await p.sees('#view-home', 'Der DWD ist gerade nicht verfügbar'); await p.sees('#view-home', 'Vorhersage von Open-Meteo'); await p.sees('.source', 'Angezeigt: Open-Meteo'); await p.done();
@@ -719,6 +719,16 @@ const tests = {
     await p.done();
   },
 
+  async 'Seitenende: kurz, Quellen zum Aufklappen, bleiben beim Aktualisieren offen'(b, url) {
+    const p = await open(b, url, { width: 320 }); await p.sees('.now', '4°');
+    const foot = () => p.evaluate(() => document.querySelector('#view-home .sources').getBoundingClientRect().height);
+    assert.ok(await foot() < 110, `${await foot()} hoch`); await p.sees('#version', 'App-Fassung'); assert.ok(!(await p.locator('#view-home').innerText()).includes('TICON'));
+    await p.click('#view-home .sources summary'); for (const t of ['Open-Meteo.com', 'MET Norway', 'Deutscher Wetterdienst', 'RainViewer', 'OpenStreetMap', 'GeoNames', 'TICON-4', 'avalanche.report', 'OpenSkiMap', 'CC BY-NC']) await p.sees('#view-home .sources', t);
+    await p.later(5 * 60000); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.sees('.now', 'vor 5 Min.'); assert.ok(await p.locator('#view-home .sources .info').evaluate((d) => d.open), 'bleibt offen');
+    await p.click('.days a'); await p.sees('#view-day', 'Quelle:'); assert.ok(!(await p.locator('#view-day').innerText()).includes('14 bis 15 Uhr')); await p.click('#view-day .info summary'); await p.sees('#view-day', '14 bis 15 Uhr');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320); await p.done();
+  },
+
   async 'Ortssuche: Eden Australien'(b, url) {
     const eden = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'eden.json')));
     const p = await open(b, url, { hash: '#/orte', width: 320 });
@@ -750,7 +760,7 @@ const tests = {
     p.m.forecast = (u) => ({ json: H.forecast(p.t, 'Europe/Berlin', u) });
     await p.click('[data-what=ukmo]'); await p.sees('.now', 'geladen gerade eben'); assert.equal(await temp(), '24°');
     await p.reload(); await p.sees('.source', 'Angezeigt: Modell UKMO');
-    await p.click('.days a'); await p.sees('#view-day', 'Open-Meteo.com, Modell UKMO.');
+    await p.click('.days a'); await p.sees('#view-day', 'Open-Meteo.com, Modell UKMO, geladen');
     await p.done();
   },
 

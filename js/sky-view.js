@@ -89,5 +89,5 @@ export function skyHtml(place, tz, key, now) {
     <h3>Sonne</h3>${pair(sun, tz)}${curve(place, start, end, sun, now)}<p>${sunNow}${sunMore}</p>
     <div class="sky-moon"><h3>Mond</h3>${pair(moon, tz)}
       <div class="sky-phase">${moonIcon(phase, place.lat < 0)}<p><strong>${phase.name}</strong>${phase.at === null ? '' : ` um ${clock(phase.at, tz)} Uhr`}<br>${Math.round(phase.light * 100)} % beleuchtet<br>${moonLine}${missing}Danach: ${next}</p></div></div>
-    <p class="stand">Auf dem Gerät berechnet, für freien Horizont. Berge und Häuser verschieben die Zeiten.</p></div></section>`;
+    <p class="stand">Gilt für freien Horizont.</p></div></section>`;
 }

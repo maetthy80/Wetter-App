@@ -66,8 +66,8 @@ export class RadarView {
     const now = '<span class="tick-now">jetzt</span>';
     this.$('radar-ticks').innerHTML = abroad ? `<span>−2 Std.</span><span>−1 Std.</span>${now}<span>+1 Std.</span>` : `<span>−1 Std.</span>${now}<span>+1 Std.</span><span>+2 Std.</span>`;
     this.$('radar-stand').textContent = abroad
-      ? 'Vorhersage: von der App aus der Zugrichtung geschätzt, neue Schauer fehlen darin. Mengen aus dem Radarbild geschätzt, feiner Niesel kann fehlen. Graue Flächen: unbekannt.'
-      : 'Beim Abspielen berechnet die App Zwischenbilder. Angehalten siehst du das echte 5-Minuten-Bild.';
+      ? 'Vorhersage und Mengen geschätzt. Grau: unbekannt.'
+      : '';
   }
 
   /** entry: Eintrag des Radardienstes, place: aktueller Ort, tz: Zeitzone des Ortes, abroad: außerhalb der DWD-Radare */
@@ -87,7 +87,7 @@ export class RadarView {
     if ((entry?.data ?? null) !== this.data) this.setData(entry?.data ?? null);
     this.message();
     this.$('radar-reload').classList.toggle('is-busy', Boolean(entry?.loading));
-    this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr, neue Bilder alle ${abroad ? 10 : 5} Minuten.` : '';
+    this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr, neues Bild alle ${abroad ? 10 : 5} Min.` : '';
     if (this.asked && !entry?.loading) this.answer();
     requestAnimationFrame(() => this.map.invalidateSize());
     this.findMe(false);

@@ -1,6 +1,7 @@
 // Seite "Umgebung": Karte mit dem Wetter an vielen Orten und die Antwort auf "Wo ist es am schönsten?".
 import { LEVELS, SCOPES, WISHES, answer, distanceKm, levelOf, lonNear, ranking, wayTo } from './around.js';
 import { LOCATE, NO_MAP, RETRY, TILES_FAILED, createMap, esc, placeMarks } from './map.js';
+import { info } from './info.js';
 import { regionName } from './places.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
@@ -42,7 +43,8 @@ export class AroundView {
         <h2><label for="around-wish">Wo ist es am</label> <select id="around-wish">${Object.entries(WISHES).map(([k, w]) => `<option value="${k}">${w.name}</option>`).join('')}</select>?</h2>
         <p class="card around-answer"></p><ol class="card list around-list"></ol>
       </section>
-      <p class="stand" id="around-stand"></p>`;
+      <p class="stand" id="around-stand"></p>${info('around', `<p>„Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30° und Wind. Ab ${GUSTS[1]} km/h Böen oder mit Gewitter höchstens „mittel“, ab ${GUSTS[2]} km/h „schlecht“.</p>
+        <p>Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.</p>`)}`;
     this.$ = (sel) => root.querySelector(sel);
     this.root = root;
     Object.assign(this, { onOpen, locate });
@@ -282,6 +284,6 @@ export class AroundView {
     else if (e.data.towns.length < 4) html = `<p class="notice">${e.data.towns.length === 1 ? 'Hier kennt die App keine anderen Orte' : 'Hier gibt es nur wenige Orte'}. Wähle ein größeres Gebiet.</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('#around-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr, Entfernung in Luftlinie. „Schön“ ist eine Faustregel der App: viel Sonne und trocken, Abzug für Kälte, Hitze über 30° und Wind; ab ${GUSTS[1]} km/h Böen oder mit Gewitter höchstens „mittel“, ab ${GUSTS[2]} km/h „schlecht“. Immer von Open-Meteo, deshalb kann die Wetterseite für deinen Ort etwas andere Werte zeigen.`;
+    this.$('#around-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte von 7 bis 20 Uhr.`;
   }
 }

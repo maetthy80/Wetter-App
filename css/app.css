@@ -77,6 +77,9 @@ h1 { font-size: 1.3rem; line-height: 1.2; letter-spacing: -.015em; flex: 1; min-
 .stand { margin: .5rem .25rem; }
 .sources { margin: 1.5rem .25rem .5rem; }
 .sources p { margin: .3rem 0; }
+.info { margin: 0 .25rem .5rem; color: var(--muted); font-size: .8rem; } .sources .info { margin: 0; } .info p { margin: .3rem 0; }
+.info summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; list-style: none; } .info summary::-webkit-details-marker { display: none; }
+.info summary::after { content: "›"; margin-left: .4rem; font-size: 1.1rem; transform: rotate(90deg); } .info[open] summary::after { transform: rotate(-90deg); }
 .notice { margin: .5rem 0; padding: .7rem .9rem; border-radius: .75rem; background: var(--card); border-left: 4px solid var(--muted); font-size: .95rem; }
 .notice.bad { background: var(--bad); border-color: var(--bad-line); }
 .link { border: 0; background: none; padding: .6rem 0; min-height: 2.75rem; color: var(--accent); text-decoration: underline; font-weight: 600; }
