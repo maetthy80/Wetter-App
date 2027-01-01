@@ -15,7 +15,7 @@ const PARASOL = '<svg class="tide-icon" viewBox="0 0 24 24" aria-hidden="true"><
 export const beachRow = (sea) => `<a class="now-sky" href="#/strand"><dl><div><dt>Wasser</dt><dd>${sea.temp}</dd></div><div><dt>Offenes Meer</dt><dd>${sea.wave}</dd></div></dl>${PARASOL}<span class="sr">Mehr zum Strand</span><span class="chev" aria-hidden="true">›</span></a>`;
 
 /**
- * Karte für einen Tag. hours: Meer, weather: Wettervorhersage, now = null an anderen Tagen, link: Adresse bei BeachSafe (nur Australien).
+ * Karte für einen Tag. hours: Meer, weather: Wettervorhersage, now = null an anderen Tagen, link: { url, name } bei BeachSafe (nur Australien).
  * buoy, gauge und beach kommen aus js/beach-sources.js: undefined = gibt es hier nicht, null = unbekannt, 'wait' = lädt
  */
 export function beachHtml({ hours, weather, key, tz, now, link = null, buoy, gauge, beach, credits = [] }) {
@@ -37,7 +37,7 @@ export function beachHtml({ hours, weather, key, tz, now, link = null, buoy, gau
   const more = cur && cur.period !== null ? `<small>alle ${int(cur.period)} Sek.${from === null ? '' : `, aus ${windFrom(from)}`}</small>` : '';
   const known = beach && beach !== 'wait' ? beach : null;
   const shore = beach !== undefined ? `<div><dt>Wellen am Strand</dt><dd class="at-beach">${beach === 'wait' ? '…' : known?.surf?.text ?? 'unbekannt'}</dd>${known ? `<small>${esc(known.name)}</small>` : ''}</div>`
-    : link ? `<div><dt>Wellen am Strand</dt><dd class="at-beach"><a href="${link}" target="_blank" rel="noopener">BeachSafe<span aria-hidden="true"> ›</span></a></dd></div>` : '';
+    : link ? `<div><dt>Wellen am Strand</dt><dd class="at-beach"><a href="${link.url}" target="_blank" rel="noopener">${link.name}<span aria-hidden="true"> ›</span></a></dd>${link.name === 'BeachSafe' ? '' : '<small>BeachSafe</small>'}</div>` : '';
   const rip = beach === undefined ? '' : `<div><dt>Strömungsrisiko</dt><dd class="at-beach${known?.rip === 3 ? ' is-high' : ''}">${beach === 'wait' ? '…' : RIP_TEXT[known?.rip ?? 0] ?? 'unbekannt'}</dd></div>`;
   const line = (kind, x, value) => (x === 'wait' ? `<p class="buoy">${kind} …</p>` : x ? `<p class="buoy">${kind} ${esc(x.name)}: <strong>${value(x)}</strong> <small>${Math.round(x.km)} km entfernt, ${time(x.t, tz)} Uhr</small></p>` : '');
   const measured = line('Boje', buoy, (x) => `${waveText(x.wave)} m`) + line('Pegel', gauge, (x) => `Wasser ${int(x.temp)}°`);

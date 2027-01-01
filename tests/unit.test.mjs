@@ -12,7 +12,7 @@ import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea,
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
-import { beachUrl } from '../js/beachsafe.js';
+import { beachLink } from '../js/beachsafe.js';
 import { parseSea, seaDay, seaNow, seaUrl } from '../js/sea.js';
 import { beachHtml } from '../js/beach-view.js';
 import { BEACH_SOURCES, freshBeach, freshBuoy, freshGauge, parseBuoys, parseGauge, parseNoaa, sourcesFor, surfMetres } from '../js/beach-sources.js';
@@ -798,13 +798,13 @@ test('Strandwetter: Antwort lesen, Binnenland, weit entferntes Meer, Lücken und
   assert.deepEqual(parseSea(json([null, null]), place), [], 'Binnenland'); assert.deepEqual(parseSea(json(day, { longitude: 150.9 }), place), [], 'Meer zu weit weg');
   assert.throws(() => parseSea({ error: true }, place)); assert.equal(hours[0].dir, null);
   const q = new URL(seaUrl(place)).searchParams; assert.equal(q.get('timeformat'), 'unixtime'); assert.ok(Number(q.get('forecast_days')) <= 14);
-  // Link zu BeachSafe: so genau wie möglich, aber nie auf eine Seite, die es nicht gibt
-  const list = JSON.parse(readFileSync(new URL('../data/beaches-au.json', import.meta.url))); const to = (name, region, l = list) => beachUrl({ name, region }, l).replace('https://beachsafe.org.au/', '');
-  assert.equal(to('Hyams Beach', 'Shoalhaven, New South Wales, Australien'), 'nsw/shoalhaven/hyams-beach'); assert.equal(to('Ulladulla', 'Shoalhaven Shire, New South Wales, Australien'), 'nsw/shoalhaven/ulladulla');
-  assert.equal(to('Nowra', 'Shoalhaven, New South Wales, Australien'), 'nsw/shoalhaven', 'Ort unbekannt: Gemeinde'); assert.equal(to('Kiama', 'New South Wales, Australien'), 'nsw/kiama/kiama');
-  assert.equal(to('Hyams Beach', 'Shoalhaven, New South Wales, Australien', null), 'nsw', 'ohne Liste: Bundesstaat'); assert.equal(to('Mein Standort', ''), ''); assert.equal(to('<b>"x', 'Queensland, Australien'), 'qld');
+  // Link zu BeachSafe: nach Koordinaten direkt zum Strand, auch ohne Ortsnamen ("Mein Standort"), sonst zur Ortsseite
+  const list = JSON.parse(readFileSync(new URL('../data/beaches-au.json', import.meta.url))); const to = (lat, lon, l = list) => { const x = beachLink({ lat, lon }, l); return [x.url.replace('https://beachsafe.org.au/', ''), x.name]; };
+  const HYAMS = ['beach/nsw/shoalhaven/hyams-beach/hyams', 'Hyams Beach']; assert.deepEqual(to(-35.101, 150.692), HYAMS); assert.deepEqual(to(-35.1129, 150.6955), HYAMS, 'mitten am Strand');
+  assert.deepEqual(to(-34.98, 138.511), ['sa/holdfast-bay/glenelg', 'Glenelg'], 'Strand ohne Lage: Ortsseite'); assert.deepEqual(to(-35.28, 149.13), ['', 'BeachSafe'], 'Canberra'); assert.deepEqual(to(-35.101, 150.692, null), ['', 'BeachSafe'], 'Liste lädt noch');
+  for (const [state, areas] of Object.entries(list)) for (const [area, towns] of Object.entries(areas)) for (const [town, [, beaches]] of Object.entries(towns)) for (const x of [state, area, town, ...Object.keys(beaches)]) assert.match(x, /^[a-z0-9-]+$/);
   const html = (link) => beachHtml({ hours, weather: [], key: '2027-01-01', tz: 'Australia/Sydney', now: null, link });
-  assert.ok(html('https://beachsafe.org.au/nsw').includes('at-beach')); assert.ok(!html(null).includes('at-beach') && html(null).includes('offenes Meer'));
+  assert.ok(html({ url: 'https://beachsafe.org.au/nsw', name: 'X' }).includes('at-beach')); assert.ok(!html(null).includes('at-beach') && html(null).includes('offenes Meer'));
   assert.equal(atCoast({ km: 25, flat: true }, 10), true); assert.equal(atCoast({ km: 25, flat: true }, 200), false); assert.equal(atCoast(null, 5), false);
 });
 

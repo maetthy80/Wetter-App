@@ -17,7 +17,7 @@ import { TIDE_DATA, atCoast, pickTide, tideMatters, tideModel, tilesFor } from '
 import { tideHtml, tideRow, tideText } from './tide-view.js';
 import { BEACH_SOURCES, freshBeach, freshBuoy, freshGauge, sourcesFor } from './beach-sources.js';
 import { beachDays, beachHtml, beachRow } from './beach-view.js';
-import { beachUrl } from './beachsafe.js';
+import { beachLink } from './beachsafe.js';
 import { parseSea, seaNow, seaUrl, waveText } from './sea.js';
 import { avKey, fetchAvalanche, parseAvalanche, statesOf, withAvalanche } from './avalanche.js';
 import { areaToSki, checkHeights, nearAreas, parseSki, skiDays, skiKey, skiUrl } from './ski.js';
@@ -31,7 +31,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 49;
+const VERSION = 50;
 const VERSION_DATE = '02.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -187,7 +187,7 @@ function loadSea(p, force = false) {
   if (station.c === 'AU') loadBeaches();
 }
 
-/** Adressen der Strandorte bei BeachSafe, nur in Australien. Bis dahin führt der Link zum Bundesstaat */
+/** Adressen der Strandorte bei BeachSafe, nur in Australien. Bis dahin führt der Link zur Startseite */
 let beaches = null;
 let beachesAsked = false;
 function loadBeaches() {
@@ -273,7 +273,7 @@ function renderBeach(p, day) {
       x.data ? `Du siehst Daten von ${dateTime(x.at, tz, now)} Uhr (${age(x.at, now)}).` : ''}<br>${retryBtn(what)}</div>`; }).join('');
     const t = tideOf(p, now);
     body = `${head}${sky?.data || sky?.error ? forecastNotice(p, now) : ''}${problems}${!e || (e.loading && !e.data) ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : optional(() => beachHtml({ hours: e.data ?? [], weather: weather?.hours, key, tz, now: isToday ? now : null,
-      link: station.c === 'AU' ? beachUrl(p, beaches) : null, buoy: fresh((d) => freshBuoy(d, now))('buoy'), gauge: fresh((d) => freshGauge(d, now, seaNow(e.data, now)?.temp))('gauge'), beach: fresh((d) => freshBeach(d, now, tz))('noaa'), credits: ids.map((id) => BEACH_SOURCES[id].credit) }))}${
+      link: station.c === 'AU' ? beachLink(p, beaches) : null, buoy: fresh((d) => freshBuoy(d, now))('buoy'), gauge: fresh((d) => freshGauge(d, now, seaNow(e.data, now)?.temp))('gauge'), beach: fresh((d) => freshBeach(d, now, tz))('noaa'), credits: ids.map((id) => BEACH_SOURCES[id].credit) }))}${
       t?.events ? `<a class="card link-row" href="#/gezeiten/${key}">${tideText(t.events, key, tz)}<span class="chev" aria-hidden="true">›</span></a>` : ''}<a class="card link-row" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a>${
       optional(() => beachDays({ hours: e?.data ?? [], weatherDays: weather ? buildDays(weather, now) : null, tz, key, days }))}`;
   }
