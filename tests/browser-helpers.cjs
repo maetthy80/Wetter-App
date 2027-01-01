@@ -42,6 +42,12 @@ exports.wind = (nowMs, url) => {
 };
 
 /** Nachgestellte Antwort des Meeresdienstes: 10 Tage ab örtlicher Mitternacht, wie echt nach gut 9 Tagen leer. none: Ort ohne offenes Wasser */
+/** Strandquellen: Bojen vor Australien, Nordseepegel, Küstenabschnitte in den USA (je einer leer) */
+exports.buoys = (nowMs) => { const f = (site_name, lon, lat, h, wave) => ({ geometry: { coordinates: [lon, lat] }, properties: { site_name, TIME: new Date(nowMs - h * 3600000).toISOString(), significant_wave_height: wave } });
+  return { features: [f('Port Kembla', 151.02, -34.47, 0.5, 2.2), f('Batemans Bay', 150.34, -35.71, 1.5, 1.9), f('Batemans Bay', 150.34, -35.71, 0.5, 1.56), f('Batemans Bay', 150.34, -35.71, 0.2, null)] }; };
+exports.gauges = (nowMs) => { const g = (longname, water, latitude, longitude, value) => ({ longname, water: { shortname: water }, latitude, longitude, timeseries: [{ shortname: 'WT', currentMeasurement: { timestamp: new Date(nowMs - 600000).toISOString(), value } }] });
+  return [g('HÖRNUM', 'NORDSEE', 54.758, 8.296, 19.2), g('GLÜCKSTADT', 'ELBE', 54.9, 8.3, 23.2)]; };
+exports.noaa = (productdat) => ({ features: [{ attributes: { beachname: 'Leer', productdat, rip: null, surf: 'N/A' } }, { attributes: { beachname: 'Broward', productdat, rip: 'Low', surf: '1 to 2 feet.' } }, { attributes: { beachname: 'Miami-Dade', productdat, rip: 'High', surf: '3 to 4 feet.' } }] });
 exports.sea = (nowMs, tz = 'Europe/Berlin', url = 'http://x', none = false) => {
   const q = new URL(url).searchParams;
   const day = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(t * 1000));

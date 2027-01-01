@@ -1,5 +1,4 @@
-// Seite "Am Meer" (Gezeiten, dazu Wellen und Wasser aus js/sea.js) und die kurzen Angaben auf Start- und Tagesseite.
-import { seaDay, waveText } from './sea.js';
+// Seite "Gezeiten" und die kurzen Angaben auf Start- und Tagesseite.
 import { addDays, dayDate, dayDateLong, dayKey, dayName, startOfDay, time } from './time.js';
 
 const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -14,16 +13,13 @@ const WAVES = '<svg class="tide-icon" viewBox="0 0 24 24" aria-hidden="true"><pa
 const onDay = (events, key, tz) => events.filter((e) => dayKey(e.t + 30, tz) === key);
 const where = (s) => `Pegel ${esc(s.n)}${s.km >= 1 ? `, ${Math.round(s.km)} km entfernt` : ''}`;
 
-/** Zeile auf der Startseite mit den nächsten beiden Ereignissen. events = null: wird noch geladen, gleiche Höhe.
- * sea: { temp, wave } als Text, null = keine Werte für diesen Ort. Ohne Gezeiten (Ostsee) stehen nur Wasser und Wellen da */
-export function tideRow(station, events, tz, now, sea) {
+/** Zeile auf der Startseite mit den nächsten beiden Ereignissen. events = null: wird noch geladen, gleiche Höhe */
+export function tideRow(station, events, tz, now) {
   const today = dayKey(now, tz);
   const next = events?.filter((e) => e.t > now).slice(0, 2);
   const cell = (e) => `<div><dt>${NAME[e.high]}${dayKey(e.t + 30, tz) === today ? '' : ' morgen'}</dt><dd>${arrow(e.high)}${clock(e.t, tz)} Uhr</dd></div>`;
-  const wait = '<div><dt>Hochwasser</dt><dd>…</dd></div><div><dt>Niedrigwasser</dt><dd>…</dd></div>';
-  const cells = station.h ? (next ? next.map(cell).join('') : wait) : `<div><dt>Wasser</dt><dd>${sea.temp}</dd></div><div><dt>Offenes Meer</dt><dd>${sea.wave}</dd></div>`;
-  const more = [station.h && sea ? `Wasser ${sea.temp} · Offenes Meer ${sea.wave}` : '', station.h && station.km >= 10 ? where(station) : ''].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
-  return `<a class="now-sky" href="#/gezeiten"><dl>${cells}${more}</dl>${WAVES}<span class="sr">Mehr zum Meer</span><span class="chev" aria-hidden="true">›</span></a>`;
+  const cells = next ? next.map(cell).join('') : '<div><dt>Hochwasser</dt><dd>…</dd></div><div><dt>Niedrigwasser</dt><dd>…</dd></div>';
+  return `<a class="now-sky" href="#/gezeiten"><dl>${cells}${station.km >= 10 ? `<small>${where(station)}</small>` : ''}</dl>${WAVES}<span class="sr">Mehr zu den Gezeiten</span><span class="chev" aria-hidden="true">›</span></a>`;
 }
 
 /** 'Hochwasser 05:39 und 18:16 Uhr' für die Tagesansicht */
@@ -55,28 +51,18 @@ const OFFICIAL = {
   AU: '<a href="https://www.bom.gov.au/australia/tides/" target="_blank" rel="noopener">Gezeitentafel des BOM</a>',
 };
 
-/** Tage zum Antippen mit Hoch- und Niedrigwasser und den höchsten Wellen des Tages. sea: Stunden oder leer */
-function daysTable({ events, sea, tz, key, days }) {
-  const times = (list) => list.map((e) => `<span>${clock(e.t, tz)}</span>`).join('') || '–';
-  const all = days.map((k) => [k, sea.length ? seaDay(sea, k, tz) : null]);
-  const withSea = all.some(([, s]) => s);
-  const heads = [...(events ? ['Hoch&shy;wasser', 'Niedrig&shy;wasser'] : []), ...(withSea ? ['Offenes Meer'] : []), ...(events || !withSea ? [] : ['Wasser'])];
-  const body = all.map(([k, s]) => {
-    const d = events && onDay(events, k, tz);
-    const cells = [...(d ? [times(d.filter((e) => e.high)), times(d.filter((e) => !e.high))] : []), ...(withSea ? [s ? `${waveText(s.hi)} m` : '–'] : []), ...(events || !withSea ? [] : [s?.temp == null ? '–' : `${Math.round(s.temp)}°`])];
-    return `<tr data-act="day" data-href="#/gezeiten/${k}"${k === key ? ' class="on" aria-current="date"' : ''}><th scope="row"><a href="#/gezeiten/${k}" data-act="day" aria-label="${dayDateLong(k)}">${dayName(k, days[0])}<small>${dayDate(k)}</small></a></th>
-      ${cells.map((c) => `<td>${c}</td>`).join('')}<td class="chev" aria-hidden="true">›</td></tr>`;
-  }).join('');
-  return `<table class="card tide-days${events && withSea ? ' with-sea' : ''}"><thead><tr><th scope="col">Tag</th>${heads.map((h, i) => `<th scope="col"${i === heads.length - 1 ? ' colspan="2"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+/** Tage zum Antippen. path: Seite in der Adresse, cells(Tag) liefert die Spalten passend zu heads */
+export function dayTable({ path, heads, cells, key, days }) {
+  const body = days.map((k) => `<tr data-act="day" data-href="#/${path}/${k}"${k === key ? ' class="on" aria-current="date"' : ''}><th scope="row"><a href="#/${path}/${k}" data-act="day" aria-label="${dayDateLong(k)}">${dayName(k, days[0])}<small>${dayDate(k)}</small></a></th>
+      ${cells(k).map((c) => `<td>${c}</td>`).join('')}<td class="chev" aria-hidden="true">›</td></tr>`).join('');
+  return `<table class="card tide-days"><thead><tr><th scope="col">Tag</th>${heads.map((h, i) => `<th scope="col"${i === heads.length - 1 ? ' colspan="2"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 const dayLink = (key) => `<a class="tide-hours" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a>`;
 
-/** Küste ohne nennenswerte Gezeiten (Ostsee) */
-export const flatHtml = ({ sea, tz, key, days }) => `<p class="notice">Hier gibt es kaum Gezeiten.</p>${sea.length ? daysTable({ events: null, sea, tz, key, days }) : ''}`;
-
-/** Ganze Seite für einen Tag. days: wählbare Tage, days[0] ist heute */
-export function tideHtml({ station, model, events, tz, key, days, now, sea }) {
+/** Ganze Seite für einen Tag. days: wählbare Tage, days[0] ist heute, beach: Link zur Strandseite anbieten */
+export function tideHtml({ station, model, events, tz, key, days, now, beach }) {
+  const times = (list) => list.map((e) => `<span>${clock(e.t, tz)}</span>`).join('') || '–';
   const start = startOfDay(key, tz);
   const end = startOfDay(addDays(key, 1), tz);
   const isToday = key === days[0];
@@ -86,8 +72,8 @@ export function tideHtml({ station, model, events, tz, key, days, now, sea }) {
   const level = levels.findLast(([t]) => t <= now)?.[1];
   const state = isToday && next ? `<p class="tide-state"><strong>Wasser ${next.high ? 'steigt' : 'fällt'} bis ${clock(next.t, tz)} Uhr</strong><br>jetzt etwa ${metres(level)}</p>` : '';
   const row = (e) => `<li>${arrow(e.high)}<span>${NAME[e.high]}</span><strong>${clock(e.t, tz)} Uhr</strong><span class="tide-m">${metres(e.level)}</span></li>`;
-  return `<section aria-label="Gezeiten"><div class="card tide">${state}${curve(levels, own, start, end, tz, isToday ? now : null)}<ul class="tide-list">${own.map(row).join('')}</ul>${dayLink(key)}</div>
+  return `<section aria-label="Gezeiten"><div class="card tide">${state}${curve(levels, own, start, end, tz, isToday ? now : null)}<ul class="tide-list">${own.map(row).join('')}</ul>${dayLink(key)}${beach ? `<a class="tide-hours" href="#/strand/${key}">Strand<span class="chev" aria-hidden="true">›</span></a>` : ''}</div>
     <p class="notice tide-warn"><strong>Ohne Wind und Sturm.</strong> Maßgeblich: ${OFFICIAL[station.c] ?? 'amtliche Gezeitentafel vor Ort'}</p>
-    ${daysTable({ events, sea, tz, key, days })}
+    ${dayTable({ path: 'gezeiten', heads: ['Hoch&shy;wasser', 'Niedrig&shy;wasser'], key, days, cells: (k) => { const d = onDay(events, k, tz); return [times(d.filter((e) => e.high)), times(d.filter((e) => !e.high))]; } })}
     <p class="stand">${where(station)}</p></section>`;
 }

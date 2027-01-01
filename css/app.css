@@ -174,8 +174,9 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .sea table { width: 100%; margin-top: .6rem; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; } .sea th, .sea td { padding: 0; height: 2rem; text-align: right; border-top: 1px solid var(--line); } .sea thead th { color: var(--muted); font-size: .8rem; }
 .sea tr > :first-child { width: 5.6rem; text-align: left; white-space: nowrap; } .sea .stand { margin: .5rem 0 0; }
 .sea dl { flex-wrap: wrap; } .at-beach a { display: inline-block; padding: .35rem 0; font-size: 1.1rem; }
-.sea.is-loading { min-height: 18rem; color: var(--muted); } .sea.is-loading.with-beach { min-height: 21.6rem; }
-.with-sea td span { display: block; } .with-sea td:nth-last-child(2) { white-space: nowrap; }
+.sea.is-loading { min-height: 23rem; color: var(--muted); }
+.sea .at-beach { font-size: 1.1rem; line-height: 1.6; } .at-beach.is-high { color: var(--warm); } .buoy small { display: block; color: var(--muted); } .buoy { margin: .6rem 0 0; padding-top: .5rem; border-top: 1px solid var(--line); }
+.link-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 2.75rem; margin: .6rem 0; padding: .3rem 1rem; color: var(--accent); text-decoration: none; } .link-row:active { opacity: .6; }
 /* Gezeiten */
 .now-sky small { flex: 0 0 100%; color: var(--muted); font-size: .8rem; }
 .tide-icon { flex: none; width: 2rem; height: 2rem; fill: none; stroke: var(--rain); stroke-width: 2; stroke-linecap: round; }
@@ -218,7 +219,7 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .ski-areas { list-style: none; margin: .4rem 0 0; padding: 0; overflow: hidden; } .ski-areas li + li { border-top: 1px solid var(--line); } .ski-areas button { display: block; width: 100%; padding: .7rem 1rem; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; } .ski-areas button:active { background: var(--bg); } .ski-areas small { display: block; color: var(--muted); } .ski-areas [aria-current] strong { color: var(--accent); } .ski-change { margin-top: 1rem; }
 .ski-hours { margin-top: .6rem; } .ski-form { padding: .9rem 1rem; margin: 1rem 0; } .ski-form h2 { margin: 0 0 .3rem; } .ski-form > div { display: flex; align-items: center; gap: .8rem; margin-top: .6rem; } .ski-form label { flex: 0 0 3rem; font-weight: 600; }
 .ski-form input { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 .8rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: .6rem; } .ski-error { margin: .5rem 0 0; color: var(--warm); font-weight: 600; } .ski-error:empty { display: none; }
-#view-ski .day-head h2 small, #view-tide .day-head h2 small { display: block; font-size: .95rem; margin: 0; }
+#view-ski .day-head h2 small, #view-tide .day-head h2 small, #view-beach .day-head h2 small { display: block; font-size: .95rem; margin: 0; }
 
 .acc { padding: .7rem 1rem; margin: .75rem 0; } .acc .stand { margin: .2rem 0 0; }
 

@@ -13,7 +13,9 @@ import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
 import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
 import { beachUrl } from '../js/beachsafe.js';
-import { parseSea, seaDay, seaHtml, seaNow, seaUrl } from '../js/sea.js';
+import { parseSea, seaDay, seaNow, seaUrl } from '../js/sea.js';
+import { beachHtml } from '../js/beach-view.js';
+import { BEACH_SOURCES, freshBeach, freshBuoy, freshGauge, parseBuoys, parseGauge, parseNoaa, sourcesFor, surfMetres } from '../js/beach-sources.js';
 import { courseSvg, tempColor, tempScale } from '../js/course.js';
 import { gustText, icon } from '../js/weather.js';
 import { metCode, metForecastUrl, parseMet } from '../js/met.js';
@@ -801,7 +803,23 @@ test('Strandwetter: Antwort lesen, Binnenland, weit entferntes Meer, Lücken und
   assert.equal(to('Hyams Beach', 'Shoalhaven, New South Wales, Australien'), 'nsw/shoalhaven/hyams-beach'); assert.equal(to('Ulladulla', 'Shoalhaven Shire, New South Wales, Australien'), 'nsw/shoalhaven/ulladulla');
   assert.equal(to('Nowra', 'Shoalhaven, New South Wales, Australien'), 'nsw/shoalhaven', 'Ort unbekannt: Gemeinde'); assert.equal(to('Kiama', 'New South Wales, Australien'), 'nsw/kiama/kiama');
   assert.equal(to('Hyams Beach', 'Shoalhaven, New South Wales, Australien', null), 'nsw', 'ohne Liste: Bundesstaat'); assert.equal(to('Mein Standort', ''), ''); assert.equal(to('<b>"x', 'Queensland, Australien'), 'qld');
-  const html = (beach) => seaHtml({ hours, weather: [], key: '2027-01-01', tz: 'Australia/Sydney', now: null, beach });
+  const html = (link) => beachHtml({ hours, weather: [], key: '2027-01-01', tz: 'Australia/Sydney', now: null, link });
   assert.ok(html('https://beachsafe.org.au/nsw').includes('at-beach')); assert.ok(!html(null).includes('at-beach') && html(null).includes('offenes Meer'));
   assert.equal(atCoast({ km: 25, flat: true }, 10), true); assert.equal(atCoast({ km: 25, flat: true }, 200), false); assert.equal(atCoast(null, 5), false);
+});
+
+test('Strandquellen: nächste Boje, Pegel und US-Strände, nie geraten', () => {
+  const now = sec('2026-12-25T14:30:00Z'); const ms = now * 1000; const hyams = { lat: -35.1, lon: 150.69 };
+  const { buoy } = parseBuoys(H.buoys(ms), hyams); assert.equal(buoy.name, 'Batemans Bay'); assert.equal(buoy.wave, 1.56); assert.ok(Math.abs(buoy.km - 75) < 3);
+  assert.deepEqual(parseBuoys(H.buoys(ms), { lat: -12, lon: 130 }), {}); assert.equal(freshBuoy({ buoy }, now).wave, 1.56); assert.equal(freshBuoy({ buoy }, now + 6 * 3600), null, 'veraltet');
+  const { gauge } = parseGauge(H.gauges(ms), { lat: 54.907, lon: 8.303 }); assert.deepEqual([gauge.name, gauge.temp, Math.round(gauge.km)], ['Hörnum', 19.2, 17], 'Flüsse zählen nicht');
+  assert.equal(freshGauge({ gauge }, now, 18).temp, 19.2); assert.equal(freshGauge({ gauge }, now, null).temp, 19.2); assert.equal(freshGauge({ gauge }, now, 5), null, 'defekter Fühler'); assert.equal(freshGauge({ gauge }, now + 4 * 3600, 18), null);
+  const text = (x) => surfMetres(x)?.text; // Formulierungen aus echten Antworten vom 01.01.2027
+  assert.equal(text('1 to 2 feet.'), '0,3 bis 0,6 m'); assert.equal(text('Around 4 feet.'), 'etwa 1,2 m'); assert.equal(text('1 foot or less.'), 'bis 0,3 m'); assert.equal(text('7 to 9 feet with sets to 12 feet.'), '2,1 bis 2,7 m, zeitweise 3,7 m');
+  for (const x of ['N/A', null, '', 'Breaking waves of 3 feet']) assert.equal(surfMetres(x), null);
+  const { beach } = parseNoaa(H.noaa('12/25/2026')); assert.deepEqual([beach.name, beach.rip, beach.day], ['Miami-Dade', 3, '2026-12-25'], 'der ungünstigere Abschnitt zählt');
+  assert.ok(freshBeach({ beach }, now, 'America/New_York')); assert.equal(freshBeach({ beach }, now + 86400, 'America/New_York'), null);
+  assert.deepEqual(parseNoaa({ features: [] }), {}); for (const f of [parseBuoys, parseGauge, parseNoaa]) assert.throws(() => f({ error: 1 }, hyams));
+  assert.deepEqual([sourcesFor('AU'), sourcesFor('DE'), sourcesFor('US'), sourcesFor('FR')], [['buoy'], ['gauge'], ['noaa'], []]);
+  const csp = readFileSync(new URL('../index.html', import.meta.url), 'utf8'); for (const s of Object.values(BEACH_SOURCES)) assert.ok(csp.includes(new URL(s.url({ lat: 54.9, lon: 8.3 }, now)).origin), s.label);
 });

@@ -21,8 +21,8 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
    `#/sonne`, erreichbar über die Zeile auf der Startseite und die Tagesseite, nicht mehr im Menü (Wunsch vom 30.12.2026)
 7. Windkarte (Wunsch vom 25.12.2026): Wind und Böen auf der Karte, Zeitregler bis +48 Stunden
 8. Tageskurve über der Stundenliste (mit Wolken in drei Höhen, nicht beim DWD), Zusatzangaben beim Antippen einer Stunde, Vorhersagegenauigkeit (Wunsch vom 25.12.2026)
-9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten` („Am Meer“);
-   dazu Strandwetter (Wunsch vom 01.01.2027): Wassertemperatur und Wellen
+9. Gezeiten (Wunsch vom 25.12.2026): Hoch- und Niedrigwasser an der Küste, Zeile auf Start- und Tagesseite, eigene Seite `#/gezeiten`;
+   dazu Strandwetter (Wunsch vom 01.01.2027), seit 02.01.2027 auf eigener Seite `#/strand` mit eigener Zeile auf der Startseite
 10. Skiwetter (Wunsch vom 26.12.2026, zuerst Österreich): Berg und Tal getrennt, Neuschnee, bester Skitag, eigene Seite `#/ski`
 11. Umgebung (Wunsch vom 30.12.2026): Karte mit schönem und schlechtem Wetter (50, 150, 300, 500 km, ganzes Land) und „Wo ist es am schönsten?“ mit Rangliste, eigene Seite `#/umgebung` im Menü;
     eigener Standort und Vollbild (`#/umgebung/karte`) auf der Karte (Wunsch vom 31.12.2026)
@@ -114,12 +114,18 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   bis 40 km. Ostsee: Hub unter 0,35 m zählt als „kaum Gezeiten“.
 - Strandwetter (`js/sea.js`): `https://marine-api.open-meteo.com/v1/marine`, CORS geprüft am 01.01.2027, ohne Schlüssel, ein Abruf je Ort alle 3 Stunden, nur für Orte am Meer (`atCoast`). Werte enden nach gut 9 Tagen, im Binnenland sind alle leer (kein Ausfall).
   Die Wellen gelten für das offene Wasser vor der Küste, nicht für die Brandung am Strand. Strömung kennt die App nicht, der Hinweis bleibt sichtbar, und eine Einschätzung „sicher zum Baden“ darf es NIE geben.
-  An der Ostsee (Pegel ohne Gezeiten) zeigt die Seite nur Wasser und Wellen.
+  An der Ostsee (Pegel ohne Gezeiten) zeigt die Startseite nur die Strandzeile.
   Rückmeldung vom 02.01.2027 (Hyams Beach, Jervis Bay): Die App zeigte 1,0 m, am Strand war es ruhig, der Rechenpunkt liegt gut 5 km entfernt mitten in der Bucht. Deshalb heißt der Wert überall „offenes Meer“ (Wunsch des Nutzers),
   andere Modelle lagen für denselben Punkt bei 1,2 bis 1,7 m. Keinen Strandwert schätzen.
 - Wellen am Strand (`js/beachsafe.js`, 02.01.2027): nur ein Link zu BeachSafe (Surf Life Saving Australia, 0,29 m für Hyams Beach), nur wenn der Pegel in Australien liegt (`station.c`). Werte übernehmen geht nicht: kein CORS auf der Strandseite (geprüft am 02.01.2027),
   keine Erlaubnis gefunden; Nutzungsbedingungen auf sls.com.au waren nicht lesbar. Werte erst mit schriftlicher Erlaubnis übernehmen. Adressen in `data/beaches-au.json` (nur Ortsnamen aus der veröffentlichten Seitenliste, `tools/build-beaches.mjs`), erst auf der Seite „Am Meer“ geladen.
-- Recherche Strandwerte (02.01.2027, noch nicht in der App): Einen weltweiten, freien Dienst mit Wellenhöhe je Strand gibt es nach dieser Suche nicht. Aus dem Browser nutzbar (CORS geprüft), ohne Schlüssel: gemessene Wellen von rund 70 australischen Bojen,
+- Strandquellen je Land (`js/beach-sources.js`, Ansicht `js/beach-view.js`, Wunsch vom 02.01.2027): ein Eintrag je Dienst mit `countries` (Land des Pegels, `station.c`), `url`, `parse`. Neues Land: Eintrag ergänzen, Adresse in der CSP
+  freigeben, Quelle nennen, Antwort in den Tests nachstellen. Geladen nur auf der Strandseite, gezeigt nur für heute. Bisher: Bojen Australien (bis 100 km, höchstens 6 Stunden alt), Wassertemperatur an Nordseepegeln (bis 25 km, höchstens 3 Stunden),
+  NOAA USA (nur vom selben Tag, von mehreren Abschnitten der ungünstigste). Fehlt das Strömungsrisiko oder ist es alt, heißt es „unbekannt“, NIE „gering“. Die Pegelwerte sind Rohdaten (Glückstadt meldete im Januar 23°), deshalb fliegt raus, was über 6° neben dem Modell liegt.
+- Deutsche Strände (Wunsch und Prüfung vom 02.01.2027): Strandwetter erscheint an allen 13 geprüften Orten von Borkum bis Heringsdorf, auch an der Ostsee. Wellen „offenes Meer“ gegen zwei BSH-Bojen: Butendiek 1,94 statt 1,88 m, Darßer Schwelle 1,0 statt 1,08 m (je ein Zeitpunkt).
+  Bojen des BSH (`https://gdi.bsh.de/52n-sensorthings-webapp/v1.1/`, CORS frei, ohne Schlüssel) waren 22 bis 24 Stunden alt, deshalb nicht in der App. Wassertemperatur: `https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json` (CORS frei), acht Pegel an der Nordsee, keiner an der Ostsee.
+  Badewasserqualität: Schleswig-Holstein nur als Datei über http (im Browser gesperrt) oder als ältere Kopie, Mecklenburg-Vorpommern hat einen Dienst (geodaten-mv.de, nicht geprüft), Niedersachsen nichts gefunden. Flaggen und Bewachung der DLRG: keine Schnittstelle gefunden.
+- Recherche Strandwerte (02.01.2027, Bojen und NOAA inzwischen eingebaut): Einen weltweiten, freien Dienst mit Wellenhöhe je Strand gibt es nach dieser Suche nicht. Aus dem Browser nutzbar (CORS geprüft), ohne Schlüssel: gemessene Wellen von rund 70 australischen Bojen,
   stündlich, CC BY 4.0 (`https://geoserver-123.aodn.org.au/geoserver/ows`, WFS, Ebene `aodn:aodn_wave_nrt_v2_timeseries_map`, mit `cql_filter` auf Gebiet und Zeit 2,5 KB; die nächste zu Hyams Beach liegt 82 km entfernt) und je Küstenabschnitt in den USA (nicht je Strand, lückenhaft: Oahu ohne Werte, Miami mit) Brandung in Fuß, Strömungsrisiko, UV und
   Wassertemperatur als Text (`https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/marine_beachforecast_summary/MapServer/0/query`, NOAA). Nicht nutzbar ohne eigenen Server: Beachwatch NSW (Wasserqualität, CC BY 4.0, kein CORS),
   NSW Nearshore Wave Tool (alle 250 m vor der Küste, CC BY 4.0, aber Anmeldung nötig, kein CORS, am 02.01. „Certificate Expired“), EEA Badegewässer (403). IPMA (Portugal, CORS frei) nennt nur wenige Küstenpunkte.

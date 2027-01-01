@@ -31,7 +31,7 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) page.errors.push(m.text()); });
   page.t = now;
   // Antworten lassen sich im Test austauschen: page.m.alerts = () => ({ status: 500 })
-  page.m = { forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', sea: (u) => ({ json: H.sea(page.t, place?.tz, u) }), around: (u) => H.around(page.t, u, place?.tz), town: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
+  page.m = { buoy: () => ({ json: H.buoys(page.t) }), gauge: () => ({ json: H.gauges(page.t) }), noaa: () => ({ json: H.noaa('12/25/2026') }), forecast: (u) => H.badModel(u) ?? { json: H.forecast(page.t, place?.tz, u) }, accuracy: (u) => ({ json: H.accuracy(page.t, place?.tz, u) }), alerts: () => ({ json: { alerts: [], location: { name: 'Stadt Kassel' } } }), radar: () => ({ json: radarJson(page.t) }), ski: (u) => ({ json: H.ski(page.t, u) }), avalanche: (u) => ({ json: H.avalanche(u) }), met: () => 'offline', sea: (u) => ({ json: H.sea(page.t, place?.tz, u) }), around: (u) => H.around(page.t, u, place?.tz), town: () => 'offline', elevation: () => ({ json: { elevation: [170] } }), wind: (u) => ({ json: H.wind(page.t, u) }), dwd: (u) => ({ json: H.dwd(u) }), stations: () => ({ json: H.stations }), rvIndex: () => 'offline', rvTile: () => 'offline', ...mocks };
   const answer = (name) => (route) => { const a = page.m[name](route.request().url()); return a === 'offline' ? route.abort() : route.fulfill({ headers: ALLOW, ...a }); };
   await page.route('https://api.open-meteo.com/**', answer('forecast'));
   await page.route('https://api.open-meteo.com/v1/elevation**', answer('elevation'));
@@ -41,6 +41,9 @@ async function open(browser, url, { place = KASSEL, now = NOW, clock = 'fixed', 
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.get('models')?.includes(','), answer('accuracy'));
   await page.route((u) => u.host === 'api.open-meteo.com' && u.searchParams.has('elevation'), answer('ski'));
   await page.route('https://marine-api.open-meteo.com/**', answer('sea'));
+  await page.route('https://geoserver-123.aodn.org.au/**', answer('buoy'));
+  await page.route('https://www.pegelonline.wsv.de/**', answer('gauge'));
+  await page.route('https://mapservices.weather.noaa.gov/**', answer('noaa'));
   await page.route('https://api.met.no/**', answer('met'));
   await page.route('https://static.avalanche.report/**', answer('avalanche'));
   await page.route('https://api.brightsky.dev/alerts**', answer('alerts'));
@@ -378,22 +381,31 @@ const tests = {
     const at = (place) => { const asked = []; return [asked, { sea: (u) => { asked.push(u); return { json: H.sea(NOW, place.tz, u) }; } }]; };
     // In Ulladulla ist es 01:30 Uhr am 26.12.
     const [asked, mocks] = at(ORT); const p = await open(b, url, { place: ORT, width: 320, mocks });
-    await p.sees('.now', 'Wasser 21° · Offenes Meer 1,1 m'); await p.locator('.now-sky').nth(1).click(); await p.sees('#view-tide', 'Am Meer'); await p.sees('.sea', 'alle 8 Sek., aus Südost'); await p.sees('.sea', 'Strömung unbekannt'); await p.locator('.at-beach a[href="https://beachsafe.org.au/nsw/shoalhaven/ulladulla"]').waitFor();
+    await p.sees('.now', 'Wasser\n21°\nOffenes Meer\n1,1 m'); await p.locator('.now-sky').nth(2).click(); await p.sees('#view-beach', 'Strand'); await p.sees('.sea', 'alle 8 Sek., aus Südost'); await p.sees('.sea', 'Strömung unbekannt'); await p.locator('.at-beach a[href="https://beachsafe.org.au/nsw/shoalhaven/ulladulla"]').waitFor();
     const rows = async () => Object.fromEntries((await p.locator('.sea tbody tr').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').split(/ (?=[–−\d])/)).map(([k, ...v]) => [k, v]));
-    assert.deepEqual((await rows())['Wellen m'], ['1,4', '1,6', '1,7', '1,9', '2,0']); assert.deepEqual(Object.keys(await rows()).sort(), ['Böen km/h', 'Luft', 'UV', 'Wellen m']);
-    assert.match((await p.locator('.tide-days tbody tr').first().innerText()).replace(/\s+/g, ' '), /2,0 m/); // 1 + 19/20 am höchsten bis 20 Uhr
+    assert.deepEqual((await rows())['Wellen m'], ['1,4', '1,6', '1,7', '1,9', '2,0']); assert.deepEqual(Object.keys(await rows()).sort(), ['Böen km/h', 'Luft', 'Regen %', 'UV', 'Wellen m']); await p.sees('.buoy', 'Boje Batemans Bay: 1,6 m'); await p.sees('.buoy', 'km entfernt, 00:50 Uhr');
+    assert.match((await p.locator('.tide-days tbody tr').first().innerText()).replace(/\s+/g, ' '), /2,0 m 21° −?\d+°/); // 1 + 19/20 am höchsten bis 20 Uhr
     await p.click('.day-head a'); await p.sees('.sea', '1,5 bis 2,1 m'); assert.equal(await p.locator('.sea small').filter({ hasText: 'Sek.' }).count(), 0, 'kein aktueller Stand an anderen Tagen');
-    await p.locator('.tide-days a').last().click(); await p.sees('#view-tide', '8. Januar'); assert.equal(await p.locator('.sea').count(), 0, 'nach gut 9 Tagen keine erfundenen Werte'); assert.match((await p.locator('.tide-days tbody tr').last().innerText()), /–/);
+    assert.equal(await p.locator('.buoy').count(), 0, 'Messwerte gelten nur heute'); await p.locator('.tide-days a').last().click(); await p.sees('#view-beach', '8. Januar'); assert.ok(!/\d m\b/.test(await p.evaluate(() => document.querySelector('.sea')?.innerText ?? '')), 'nach gut 9 Tagen keine erfundenen Werte'); assert.match((await p.locator('.tide-days tbody tr').last().innerText()), /–/);
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320); assert.equal(asked.length, 1, 'ein Abruf für alles');
     // Ausfall: alte Werte mit Alter, nie stillschweigend
-    p.m.sea = () => ({ status: 500 }); await p.later(4 * 3600000); await p.goto(`${url}?aus#/gezeiten`); await p.sees('#view-tide', 'Wellen und Wassertemperatur konnten nicht geladen werden'); await p.sees('#view-tide', 'vor 4 Std.'); await p.sees('.sea', 'Wasser'); await p.sees('#view-tide', 'Hochwasser'); await p.done();
-    const none = await open(b, url, { place: ORT, mocks: { sea: () => ({ status: 429 }) } }); await none.sees('.now', 'Wasser – · Offenes Meer –'); await none.evaluate(() => { location.hash = '#/gezeiten'; }); await none.sees('#view-tide', 'Abfragelimit');
+    p.m.sea = () => ({ status: 500 }); p.m.buoy = () => 'offline'; await p.later(7 * 3600000); await p.goto(`${url}?aus#/strand`); await p.sees('#view-beach', 'Nicht erreichbar: Wellen und Wassertemperatur'); await p.sees('#view-beach', 'Nicht erreichbar: Die Bojen'); await p.sees('#view-beach', 'vor 7 Std.'); await p.sees('.sea', 'Wasser'); await p.sees('#view-beach', 'Hochwasser'); assert.equal(await p.locator('.buoy').count(), 0, 'alter Messwert verschwindet'); await p.done();
+    const none = await open(b, url, { place: ORT, mocks: { sea: () => ({ status: 429 }) } }); await none.sees('.now', 'Wasser\n–\nOffenes Meer\n–'); await none.evaluate(() => { location.hash = '#/strand'; }); await none.sees('#view-beach', 'Abfragelimit');
     none.m.sea = (u) => ({ json: H.sea(NOW, ORT.tz, u) }); await none.click('[data-what=sea]'); await none.sees('.sea', '21°'); await none.done();
     // Pegel am Fluss: Gezeiten ja, Wellen gibt es dort nicht
     const river = await open(b, url, { place: { id: 'h', name: 'Hamburg', region: 'Hamburg, Deutschland', lat: 53.55, lon: 9.97, tz: 'Europe/Berlin', elev: 6 }, mocks: { sea: (u) => ({ json: H.sea(NOW, 'Europe/Berlin', u, true) }) } });
-    await river.sees('.now', 'wasser'); await river.waitForFunction(() => !document.querySelector('.now').innerText.includes('Offenes Meer')); await river.evaluate(() => { location.hash = '#/gezeiten'; }); await river.sees('#view-tide', 'Hochwasser'); assert.equal(await river.locator('.sea').count(), 0); assert.ok(!(await river.locator('#view-tide').innerText()).includes('Wellen')); await river.done();
+    await river.sees('.now', 'wasser'); await river.waitForFunction(() => !document.querySelector('.now').innerText.includes('Offenes Meer')); await river.evaluate(() => { location.hash = '#/gezeiten'; }); await river.sees('#view-tide', 'Hochwasser'); assert.ok(!(await river.locator('#view-tide').innerText()).includes('Strand')); await river.evaluate(() => { location.hash = '#/strand'; }); await river.sees('#view-beach', 'nicht am offenen Meer'); await river.done();
     const KIEL = { ...ORT, name: 'Kiel', region: 'Schleswig-Holstein, Deutschland', lat: 54.32, lon: 10.14, tz: 'Europe/Berlin', elev: 5 };
-    const kiel = await open(b, url, { place: KIEL }); await kiel.sees('.now', 'Offenes Meer'); await kiel.locator('.now-sky').nth(1).click(); await kiel.sees('.sea', 'm'); assert.equal(await kiel.locator('.at-beach').count(), 0, 'BeachSafe nur in Australien'); await kiel.sees('.tide-days', 'Wasser'); await kiel.sees('#view-tide', 'kaum Gezeiten'); await kiel.done();
+    const kiel = await open(b, url, { place: KIEL }); await kiel.sees('.now', 'Offenes Meer'); await kiel.locator('.now-sky').nth(1).click(); await kiel.sees('.sea', 'm'); await kiel.sees('.sea', 'Strömung unbekannt'); assert.equal(await kiel.locator('.buoy').count(), 0, 'Pegel zu weit weg'); assert.equal(await kiel.locator('.at-beach').count(), 0, 'BeachSafe nur in Australien'); await kiel.sees('.tide-days', 'Wasser'); assert.ok(!(await kiel.locator('.sea').innerText()).includes('Hochwasser')); await kiel.done();
+    // Deutschland: gemessene Wassertemperatur am Nordseepegel. Gezeitenseite und Strandseite verweisen aufeinander
+    const SYLT = { ...KIEL, name: 'Westerland', lat: 54.907, lon: 8.303 }; const sylt = await open(b, url, { place: SYLT, width: 320, hash: '#/gezeiten', mocks: { sea: (u) => ({ json: H.sea(NOW, 'Europe/Berlin', u) }) } });
+    await sylt.sees('#view-tide', 'Hochwasser'); assert.ok(!(await sylt.text('#view-tide')).includes('Wellen')); await sylt.locator('.tide-hours[href^="#/strand/"]').click(); await sylt.sees('.buoy', 'Pegel Hörnum: Wasser 19°'); await sylt.locator('.link-row[href^="#/gezeiten/"]').click(); await sylt.sees('#view-tide', 'Gezeiten');
+    sylt.m.gauge = () => ({ status: 503 }); await sylt.later(4 * 3600000); await sylt.goto(`${url}?aus#/strand`); await sylt.sees('#view-beach', 'Nicht erreichbar: Die Wassertemperatur am Pegel'); assert.equal(await sylt.locator('.buoy').count(), 0); await sylt.done();
+    // USA: Brandung und Strömungsrisiko von NOAA. Veraltet, leer oder Ausfall heißt "unbekannt", nie "gering"
+    const MIAMI = { ...ORT, name: 'Miami Beach', region: 'Florida, Vereinigte Staaten', lat: 25.79, lon: -80.13, tz: 'America/New_York', elev: 2 }; const usa = await open(b, url, { place: MIAMI, width: 320, hash: '#/strand', mocks: { sea: (u) => ({ json: H.sea(NOW, MIAMI.tz, u) }) } });
+    await usa.sees('.sea', '0,9 bis 1,2 m'); await usa.sees('.sea', 'hoch'); assert.equal(await usa.locator('.at-beach.is-high').count(), 1); assert.equal(await usa.evaluate(() => document.documentElement.scrollWidth), 320);
+    for (const [answer, text] of [[() => ({ json: H.noaa('12/24/2026') }), 'unbekannt'], [() => ({ status: 500 }), 'unbekannt']]) { usa.m.noaa = answer; await usa.evaluate(() => localStorage.clear()); await usa.reload(); await usa.sees('.at-beach', text); assert.ok(!/gering|mittel|hoch/.test(await usa.text('.sea'))); }
+    await usa.sees('#view-beach', 'Nicht erreichbar: Die Strandvorhersage'); await usa.done();
     const [inland, m2] = at(KASSEL); const ks = await open(b, url, { mocks: m2 }); await ks.sees('.now', '4°'); await ks.waitForTimeout(400); assert.equal(inland.length, 0, 'Binnenland: kein Abruf'); await ks.done();
   },
 
@@ -696,7 +708,7 @@ const tests = {
   async 'Kein seitliches Überlaufen auf schmalen Handys'(b, url) {
     await Promise.all([320, 360, 375, 390].map(async (width) => {
       const p = await open(b, url, { width, mocks: { alerts: () => ({ json: { alerts: [WARNING], location: { name: 'Stadt Kassel' } } }) } });
-      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/umgebung', '#/umgebung/karte', '#/sonne', '#/gezeiten', '#/orte']) {
+      for (const h of ['#/', '#/tag/2026-12-25', '#/tag/2027-01-03', '#/radar', '#/wind', '#/umgebung', '#/umgebung/karte', '#/sonne', '#/gezeiten', '#/strand', '#/orte']) {
         await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400);
         const wide = await p.evaluate(() => document.documentElement.scrollWidth); // nicht innerWidth: das wächst mobil beim Überlaufen mit
         assert.ok(wide <= width, `${width}px ${h}: ${wide}`);

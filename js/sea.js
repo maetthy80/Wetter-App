@@ -1,12 +1,9 @@
-// Strandwetter: Wellen und Wassertemperatur vor der Küste (Open-Meteo Marine) und ihre Darstellung auf der Seite "Am Meer".
+// Wellen und Wassertemperatur auf dem offenen Meer vor der Küste (Open-Meteo Marine). Darstellung: js/beach-view.js.
 import { distanceKm } from './tides.js';
 import { dayKey, time } from './time.js';
-import { uvText, windFrom } from './weather.js';
 
 const MAX_KM = 15; // liegt der Messpunkt im Meer weiter weg, gehört er nicht zum Ort
-const HOURS = [8, 11, 14, 17, 20]; // Spalten der Tagestabelle, Ortszeit
 const nf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const int = (v) => (v === null || v === undefined ? '–' : String(Math.round(v) || 0).replace('-', '−'));
 export const waveText = (v) => (v === null || v === undefined ? '–' : nf.format(v));
 
 export const seaUrl = ({ lat, lon }) => `https://marine-api.open-meteo.com/v1/marine?${new URLSearchParams({
@@ -33,28 +30,4 @@ export function seaDay(hours, key, tz) {
   const warm = own.filter((h) => h.temp !== null);
   if (!waves.length && !warm.length) return null;
   return { lo: waves.length ? Math.min(...waves) : null, hi: waves.length ? Math.max(...waves) : null, temp: warm.find((h) => hourOf(h.t, tz) >= 14)?.temp ?? warm.at(-1)?.temp ?? null };
-}
-
-/** Karte für einen Tag. weather: Stunden der Wettervorhersage, now = null an anderen Tagen, beach: Adresse bei BeachSafe (nur Australien) */
-export function seaHtml({ hours, weather, key, tz, now, beach = null }) {
-  const day = seaDay(hours, key, tz);
-  const cur = now === null ? null : seaNow(hours, now);
-  if (!day && !cur) return '';
-  const range = day && waveText(day.lo) !== waveText(day.hi) ? `${waveText(day.lo)} bis ${waveText(day.hi)}` : waveText(day?.hi);
-  const from = cur?.dir ?? null;
-  const more = cur && cur.period !== null ? `<small>alle ${int(cur.period)} Sek.${from === null ? '' : `, aus ${windFrom(from)}`}</small>` : '';
-  const cols = HOURS.map((x) => {
-    const find = (list) => list?.find((h) => dayKey(h.t, tz) === key && hourOf(h.t, tz) === x) ?? null;
-    return { x, sea: find(hours), sky: find(weather) };
-  });
-  const row = (name, unit, value, title = () => '') => {
-    const cells = cols.map(value);
-    return cells.every((v) => v === '–') ? '' : `<tr><th scope="row">${name}${unit ? ` <small>${unit}</small>` : ''}</th>${cells.map((v, i) => `<td${title(cols[i])}>${v}</td>`).join('')}</tr>`;
-  };
-  return `<section class="card sea" aria-label="Strandwetter"><dl><div><dt>Wasser</dt><dd>${int(cur?.temp ?? day?.temp)}°</dd></div><div><dt>Wellen offenes Meer</dt><dd>${cur ? waveText(cur.wave) : range} m</dd>${more}</div>${
-      beach ? `<div><dt>Wellen am Strand</dt><dd class="at-beach"><a href="${beach}" target="_blank" rel="noopener">BeachSafe<span aria-hidden="true"> ›</span></a></dd></div>` : ''}</dl>
-    <table><thead><tr><th scope="col">Uhr</th>${cols.map((c) => `<th scope="col">${c.x}</th>`).join('')}</tr></thead><tbody>${
-      row('Wellen', 'm', (c) => waveText(c.sea?.wave))}${row('Luft', '', (c) => (c.sky ? `${int(c.sky.temp)}°` : '–'))}${
-      row('Böen', 'km/h', (c) => int(c.sky?.gust))}${row('UV', '', (c) => int(c.sky?.uv), (c) => (c.sky?.uv ? ` title="${uvText(c.sky.uv)}"` : ''))}</tbody></table>
-    <p class="stand">Strömung unbekannt · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p></section>`;
 }
