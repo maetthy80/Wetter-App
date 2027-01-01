@@ -1,5 +1,6 @@
 // Windkarte mit Zeitregler: weiche Farbfläche, fließende Linien und wenige Werte in km/h.
-import { NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, pin } from './map.js';
+import { distanceKm, wayTo } from './around.js';
+import { LOCATE, NO_MAP, PAUSE, PLAY, RETRY, TILES_FAILED, calm, createMap, esc, placeMarks } from './map.js';
 import { nowSec, placeKey, read, write } from './store.js';
 import { age, dateTime } from './time.js';
 import { windArrow, windFrom } from './weather.js';
@@ -13,10 +14,13 @@ const HOLD_MS = 1000;
 const int = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
 
 export class WindView {
-  constructor(root, { onRetry }) {
+  /** locate(gefragt): eigener Standort oder null, onMe: zum eigenen Standort wechseln */
+  constructor(root, { onRetry, locate, onMe }) {
     root.innerHTML = `
       <div class="map-box"><div class="map" role="region" aria-label="Windkarte"></div>
-        <div class="map-switch" role="group" aria-label="Anzeige"><button type="button" data-layer="speed">Wind</button><button type="button" data-layer="gust">Böen</button></div></div>
+        <div class="map-switch" role="group" aria-label="Anzeige"><button type="button" data-layer="speed">Wind</button><button type="button" data-layer="gust">Böen</button></div>
+        <div class="map-tools"><button type="button" id="wind-me" aria-label="Meinen Standort zeigen">${LOCATE}</button></div>
+        <p id="wind-toast" class="map-toast" role="status"></p></div>
       <div class="radar-panel">
         <div id="wind-msg" role="status"></div>
         <div class="radar-row">
@@ -32,6 +36,8 @@ export class WindView {
       </div>`;
     this.$ = (id) => root.querySelector(`#${id}`);
     this.root = root;
+    this.locate = locate;
+    this.me = null; // eigener Standort, bleibt auf dem Gerät
     this.slider = this.$('wind-slider');
     this.layerName = read('wind-layer') === 'gust' ? 'gust' : 'speed';
     this.frames = [];
@@ -40,6 +46,8 @@ export class WindView {
     this.slider.addEventListener('input', () => { this.stop(); this.show(Number(this.slider.value), true); });
     this.$('wind-play').addEventListener('click', () => (this.playing ? this.stop() : this.play()));
     this.$('wind-msg').addEventListener('click', (e) => { if (e.target.closest('button')) onRetry(); });
+    this.$('wind-me').addEventListener('click', () => this.findMe(true));
+    this.$('wind-toast').addEventListener('click', (e) => { if (e.target.closest('button')) { this.toast(''); onMe(this.me); } });
     root.querySelector('.map-switch').addEventListener('click', (e) => {
       const name = e.target.closest('button')?.dataset.layer;
       if (!name) return;
@@ -58,7 +66,8 @@ export class WindView {
     if (typeof L === 'undefined') { this.$('wind-msg').innerHTML = NO_MAP; return; }
     this.map ??= createMap(this.root.querySelector('.map'), 'Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>',
       (failed) => { this.tilesFailed = failed; this.message(); }, { minZoom: 4, zoomSnap: 0.25 })
-      .on('moveend', () => this.putNumbers()).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
+      .on('moveend', () => { this.putMarks(); this.putNumbers(); }).on('zoomstart dragstart', () => { this.moved ||= !this.fitting; });
+    this.pins ??= L.layerGroup().addTo(this.map);
     this.flow ??= new WindFlow(this.map);
     Object.assign(this, { tz, entry, hours });
     if (!this.place || placeKey(this.place) !== placeKey(place)) this.setPlace(place);
@@ -70,6 +79,7 @@ export class WindView {
     this.message();
     requestAnimationFrame(() => { this.map.invalidateSize(); this.fit(); this.flow.place(); });
     if (this.frames.length && !document.hidden) this.flow.start();
+    this.findMe(false);
   }
 
   setPlace(place) {
@@ -90,9 +100,53 @@ export class WindView {
       this.fit();
     }
     this.near = neighbours(this.grid, place);
-    this.marker?.remove();
-    this.marker = pin(this.map, place);
+    this.putMarks();
     if (same && this.frames.length) { this.putNumbers(); this.show(0); }
+  }
+
+  putMarks() {
+    if (!this.place || !this.map._loaded) return;
+    this.pins.clearLayers();
+    this.pinned = placeMarks(this.map, this.pins, this.place, this.me);
+  }
+
+  /** Eigenen Standort holen. Ohne Tippen nur, wenn der Zugriff schon erlaubt ist, höchstens alle 5 Minuten */
+  async findMe(asked) {
+    const now = nowSec();
+    if (this.finding || (!asked && now - (this.triedAt ?? -Infinity) < 300)) return;
+    this.triedAt = now;
+    this.finding = true;
+    if (asked) this.$('wind-me').classList.add('is-busy');
+    const me = await this.locate(asked);
+    this.finding = false;
+    this.$('wind-me').classList.remove('is-busy');
+    if (!me) return;
+    this.me = me;
+    this.putMarks();
+    this.putNumbers();
+    if (asked) this.showMe();
+  }
+
+  showMe() {
+    const { me, place, map } = this;
+    const km = distanceKm(place, me);
+    const far = `Du bist ${Math.round(km)} km ${wayTo(place, me)} von ${place.id === 'gps' ? 'der letzten Stelle' : esc(place.name)}`;
+    const b = this.grid.bounds;
+    if (me.lat < b.south || me.lat > b.north || me.lon < b.west || me.lon > b.east) { // dort hat die Karte keine Werte
+      this.toast(`${far}, außerhalb dieser Karte. <button type="button" class="link">Wind an meinem Standort zeigen</button>`, 15000);
+      return;
+    }
+    this.moved = true;
+    if (map.getBounds().contains(me)) map.panInside(me, { padding: [60, 60], animate: false });
+    else map.fitBounds(map.getBounds().extend(me), { animate: false });
+    this.toast(km < 1 ? 'Du bist hier.' : `${far}.`);
+  }
+
+  /** Kurze Antwort oben in der Karte, html muss schon entschärft sein */
+  toast(html, ms = 4000) {
+    this.$('wind-toast').innerHTML = html;
+    clearTimeout(this.toastTimer);
+    if (html) this.toastTimer = setTimeout(() => this.toast(''), ms);
   }
 
   /** Das ganze Gebiet zeigen, solange niemand die Karte verschoben hat */
@@ -124,18 +178,19 @@ export class WindView {
     this.putNumbers();
   }
 
-  /** Zahlen für den sichtbaren Ausschnitt verteilen, etwas darüber hinaus fürs Verschieben. Unter der Ortsmarke steht keine. */
+  /** Zahlen für den sichtbaren Ausschnitt verteilen, etwas darüber hinaus fürs Verschieben. Unter den Marken und ihren Namen steht keine. */
   putNumbers() {
     if (!this.group) return;
     const { map, grid } = this;
     const cell = grid.step * 256 * 2 ** map.getZoom();
     const o = map.latLngToContainerPoint([grid.bounds.north, grid.bounds.west]);
     const { x: w, y: h } = map.getSize();
-    const here = map.latLngToContainerPoint(this.marker.getLatLng());
+    const pins = this.pinned.map((m) => map.latLngToContainerPoint(m));
     this.numbers.clearLayers();
     this.marks = [];
     for (const [gx, gy] of labelSpots(grid, cell, MARK_PX, { x0: (-0.3 * w - o.x) / cell, y0: (-0.3 * h - o.y) / cell, x1: (1.3 * w - o.x) / cell, y1: (1.3 * h - o.y) / cell })) {
-      if (Math.hypot(o.x + gx * cell - here.x, o.y + gy * cell - here.y) < 30) continue;
+      const [x, y] = [o.x + gx * cell, o.y + gy * cell];
+      if (pins.some((m) => Math.hypot(x - m.x, y - m.y) < 30 || (y > m.y && y < m.y + 42 && Math.abs(x - m.x) < 48))) continue;
       const { lat, lon } = gridPoint(grid, gx, gy);
       const icon = L.divIcon({ className: 'wind-mark', iconSize: [40, 24] });
       this.marks.push({ el: L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(this.numbers).getElement(), from: blend(gx, gy, grid) });
@@ -216,7 +271,7 @@ export class WindView {
     else if (now - e.at > 3 * 3600) html = `<p class="notice bad">Windkarte ist alt: geladen ${age(e.at, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;
     if (this.tilesFailed) html += TILES_FAILED;
     if (this.lastMessage !== html) { this.$('wind-msg').innerHTML = html; this.lastMessage = html; }
-    this.$('wind-stand').textContent = `${e?.at ? `Geladen ${age(e.at, now)}. ` : ''}Werte etwa alle ${Math.round(this.area.km / 5) * 5} km, dazwischen geschätzt.`;
+    this.$('wind-stand').textContent = e?.at ? `Geladen ${age(e.at, now)}` : '';
   }
 
   play() {

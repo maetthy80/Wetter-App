@@ -19,7 +19,7 @@ export class RadarView {
     root.innerHTML = `
       <div class="map-box"><div class="map" role="region" aria-label="Karte mit Regenradar"></div>
         <div class="map-tools radar-tools"><button type="button" id="radar-reload" aria-label="Radar aktualisieren">${RELOAD}</button><button type="button" id="radar-me" aria-label="Meinen Standort zeigen">${LOCATE}</button></div>
-        <p id="radar-toast" role="status"></p></div>
+        <p id="radar-toast" class="map-toast" role="status"></p></div>
       <div class="radar-panel">
         <div id="radar-msg" role="status"></div>
         <div class="radar-row">
@@ -66,7 +66,7 @@ export class RadarView {
     const now = '<span class="tick-now">jetzt</span>';
     this.$('radar-ticks').innerHTML = abroad ? `<span>−2 Std.</span><span>−1 Std.</span>${now}<span>+1 Std.</span>` : `<span>−1 Std.</span>${now}<span>+1 Std.</span><span>+2 Std.</span>`;
     this.$('radar-stand').textContent = abroad
-      ? 'Vorhersage und Mengen geschätzt. Grau: unbekannt.'
+      ? '· Vorhersage geschätzt · Grau: unbekannt'
       : '';
   }
 
@@ -87,7 +87,7 @@ export class RadarView {
     if ((entry?.data ?? null) !== this.data) this.setData(entry?.data ?? null);
     this.message();
     this.$('radar-reload').classList.toggle('is-busy', Boolean(entry?.loading));
-    this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr, neues Bild alle ${abroad ? 10 : 5} Min.` : '';
+    this.$('radar-checked').textContent = entry?.at ? `Geprüft ${time(entry.at, tz)} Uhr` : '';
     if (this.asked && !entry?.loading) this.answer();
     requestAnimationFrame(() => this.map.invalidateSize());
     this.findMe(false);

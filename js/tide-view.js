@@ -69,7 +69,7 @@ export function tideHtml({ station, model, events, tz, key, days, now }) {
       <td>${times(d.filter((e) => e.high))}</td><td>${times(d.filter((e) => !e.high))}</td><td class="chev" aria-hidden="true">›</td></tr>`;
   }).join('');
   return `<section aria-label="Gezeiten"><div class="card tide">${state}${curve(levels, own, start, end, tz, isToday ? now : null)}<ul class="tide-list">${own.map(row).join('')}</ul><a class="tide-hours" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a></div>
-    <p class="notice tide-warn"><strong>Wind und Sturm sind nicht enthalten.</strong> Sie verändern Höhe und Uhrzeit, bei Sturmflut um Meter. Für ${['DE', 'NL', 'DK'].includes(station.c) ? 'Wattwanderungen und Boote' : 'Boote und Touren am Ufer'} gilt ${OFFICIAL[station.c] ? `die ${OFFICIAL[station.c]}` : 'die amtliche Gezeitentafel vor Ort'}.</p>
+    <p class="notice tide-warn"><strong>Ohne Wind und Sturm.</strong> Maßgeblich: ${OFFICIAL[station.c] ?? 'amtliche Gezeitentafel vor Ort'}</p>
     <table class="card tide-days"><thead><tr><th scope="col">Tag</th><th scope="col">Hochwasser</th><th scope="col" colspan="2">Niedrigwasser</th></tr></thead><tbody>${table}</tbody></table>
-    <p class="stand">${where(station)}. In Buchten und Flüssen weichen die Zeiten ab. Höhe über dem tiefsten Gezeitenstand (LAT).</p></section>`;
+    <p class="stand">${where(station)}</p></section>`;
 }

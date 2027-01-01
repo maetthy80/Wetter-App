@@ -27,8 +27,6 @@ export function createMap(el, credit, onTiles, options) {
   return map;
 }
 
-export const pin = (map, { lat, lon }) => L.marker([lat, lon], { icon: L.divIcon({ className: 'pin', iconSize: [18, 18] }), interactive: false, keyboard: false }).addTo(map);
-
 /** Marken für den gewählten Ort (rot) und den eigenen Standort (blau, "Du"), beide mit Namen. Liefert ihre Lage */
 export function placeMarks(map, group, place, me) {
   const here = place.id === 'gps' || (me && distanceKm(place, me) < 1);

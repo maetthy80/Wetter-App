@@ -129,7 +129,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Umgebung (`js/around.js`, `js/around-view.js`): eine Open-Meteo-Abfrage für alle Orte zusammen, aber jeder Ort zählt als eigener Abruf (höchstens 15 bis 31, vorher waren es dem Nutzer zu viele Punkte). Deshalb nur laden, wenn die Seite
   offen ist, 3 Stunden behalten und die Zahl der Orte nicht erhöhen. Die Bewertung (`score`) ist eine Faustregel der App: Sonnenanteil und Trockenheit, Abzug für Kälte, Hitze, Wind; mit Gewitter
   oder Böen ab 45 km/h nie „schön“, mit Sturmböen ab 65 immer „schlecht“ (Wunsch vom 31.12.2026). Es zählen die Stunden von 7 bis 20 Uhr, heute nur die übrigen, ab 18 Uhr beginnt die Auswahl mit morgen. Läuft immer über Open-Meteo, auch wenn sonst der DWD gewählt ist.
-- Standort auf der Umgebungskarte und dem Radar (Radar: Rückmeldung vom 31.12.2026; `findMe`, `locate`, `placeMarks` in `js/map.js`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
+- Standort auf Umgebungskarte, Radar und Windkarte (Radar: Rückmeldung vom 31.12.2026, Windkarte: Wunsch vom 01.01.2027; `findMe`, `locate`, `placeMarks` in `js/map.js`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
   Liegt er außerhalb des Radarausschnitts (100 km um den Ort), sagt das Radar das und bietet an, zum eigenen Standort zu wechseln.
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
 - Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
@@ -145,7 +145,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Gestaltung nach den Skills von Emil Kowalski (Wunsch vom 25.12.2026, https://github.com/emilkowalski/skills, MIT): Bedienelemente reagieren
   sofort beim Drücken, Seitenwechsel ohne Animation (zu häufig), Wichtiges zuerst (Quelle der Vorhersage steht unter den Tagen). Nachgeladenes darf
   nichts verschieben. Mit Extremwerten prüfen (−28°, 187 km/h, langer Ortsname). Auf Karten kein Weichzeichner, das kostet Leistung.
-- Texte am Seitenende auf ein Minimum (Wunsch vom 01.01.2027): höchstens eine kurze Zeile, alles Weitere zum Aufklappen mit `info()` aus `js/info.js` (merkt sich, was offen ist). Alle Quellen und Lizenzen stehen eingeklappt auf der
-  Startseite (`sourcesHtml`). Sicherheitshinweise (Gezeiten, Lawinen, Lifte, „grau: unbekannt“) bleiben sichtbar.
+- Texte auf ein Minimum (Wunsch vom 01.01.2027, zweimal nachgefragt): KEINE Erklärungen, Legenden oder „Mehr dazu“ am Seitenende, nur Kurzangaben wie „Geladen vor 5 Min.“. Startseite und Orte enden mit einer Zeile „Quellen · Fassung“;
+  darin eingeklappt alle Quellen und Lizenzen (`sourcesHtml`, `info()` merkt sich, ob offen). Sicherheitshinweise bleiben, aber in wenigen Worten („Ohne Wind und Sturm“, „Grau: unbekannt“, „Liftstatus unbekannt“, Lawinen).
 - Breite im Browsertest gegen die echte Breite prüfen, `innerWidth` wächst mobil beim Überlaufen mit.
 - Tests: `node --test tests/unit.test.mjs` und `node tests/browser.cjs` (Playwright), mit einem Teil des Testnamens dahinter laufen nur diese, mit `TEIL=1` bis `3` davor je ein Drittel (alle drei gleichzeitig: rund 30 Sekunden).

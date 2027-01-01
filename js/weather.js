@@ -68,8 +68,6 @@ const GUST = ['', '<path class="i-breeze" d="M9 45h26a3 3 0 1 0-3-3"/>',
   '<path class="i-gust" d="M5 41h33a3.400 3.400 0 1 0-3.400-3.400M13 46h17"/>',
   '<path class="i-pole" d="M6 34.500v13"/><path class="i-storm" d="M8 34.500l9 .8v11.400l-9 .8zM22 35.750l9 .8v8.900l-9 .8zM36 37l8 .7v6.600l-8 .7z"/><path class="i-sock" d="M17 35.300l5 .45v10.500l-5 .45zM31 36.550l5 .45v8l-5 .45z"/>'];
 const ROOM = ['', 'translate(4.5 -1) scale(.82)', 'translate(6 2.5) scale(.74)', 'translate(6 0) scale(.74)']; // Platz für das Windzeichen
-/** Erklärung der drei Zeichen */
-export const gustKey = `<span class="gust-key">Böen: ${GUSTS.map((v, i) => `<span><svg viewBox="2 32 44 16" aria-hidden="true">${GUST[i + 1]}</svg><span class="sr">${['graue Linie', 'zwei Linien', 'Windsack'][i]}</span> ab ${v}</span>`).join(' ')} km/h</span>`;
 
 /** gust: Böen in km/h, ab 30 steht ein Windzeichen unter dem etwas kleineren Symbol */
 export function icon(code, isDay = true, cls = '', gust = null) {

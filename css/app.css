@@ -299,7 +299,6 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .i-ice { fill: none; stroke: var(--snow); stroke-width: 2.4; stroke-linecap: round; }
 .i-storm { fill: var(--storm); } .i-sock { fill: var(--sock); } .i-pole { stroke: var(--muted); stroke-width: 2.500; stroke-linecap: round; }
 .i-breeze { fill: none; stroke: var(--muted); stroke-width: 2.800; stroke-linecap: round; opacity: .75; }
-.gust-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .6rem; } .gust-key > span { display: inline-flex; align-items: center; gap: .25rem; } .gust-key svg { width: 1.9rem; height: .75rem; }
 .i-gust { fill: none; stroke: var(--warm); stroke-width: 3.400; stroke-linecap: round; }
 .i-fog { fill: none; stroke: var(--cloud); stroke-width: 3.500; stroke-linecap: round; }
 .i-bolt { fill: var(--bolt); }
@@ -368,8 +367,10 @@ a.round, button.round { background: var(--card); color: var(--accent); }
 .radar-tools { top: .6rem; } .radar-tools button:active { transform: scale(.95); }
 .radar-tools #radar-reload.is-busy svg { animation: turn 1s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .radar-tools #radar-reload.is-busy svg { animation: none; } }
-#radar-toast { position: absolute; z-index: 1; top: .6rem; right: 4rem; max-width: calc(100% - 8.500rem); margin: 0; padding: .55rem .8rem; border-radius: .75rem; background: var(--card); color: var(--text); box-shadow: 0 1px 4px #0006; font-size: .9rem; }
-#radar-toast:empty { display: none; }
+.map-toast { position: absolute; z-index: 1; top: .6rem; right: 4rem; max-width: calc(100% - 8.500rem); margin: 0; padding: .55rem .8rem; border-radius: .75rem; background: var(--card); color: var(--text); box-shadow: 0 1px 4px #0006; font-size: .9rem; }
+.map-toast:empty { display: none; }
+#wind-toast { top: 4.225rem; }
+#version { margin-left: auto; }
 .radar-layer { opacity: .9; }
 .radar-gaps { opacity: .8; }
 .radar-border { stroke: #333; }

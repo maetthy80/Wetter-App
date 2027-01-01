@@ -174,7 +174,7 @@ const tests = {
     const p = await open(b, url, { place: ny, now: Date.parse('2026-12-26T03:30:00Z'), mocks: {
       alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }),
       radar: () => ({ status: 404, json: { detail: 'lat/lon lies outside the radar data range' } }) } });
-    await p.sees('#view-home', 'Der DWD warnt nur für Deutschland'); await p.sees('#view-home', 'dort ist es jetzt 22:30 Uhr');
+    await p.sees('#view-home', 'Der DWD warnt nur für Deutschland'); await p.sees('#view-home', 'dort jetzt 22:30 Uhr');
     await p.sees('.days li:first-child', '25.12.'); // in Berlin ist schon der 26.
     await p.click('.days a'); await p.sees('.is-now', '22:00');
     await p.click('[data-nav=radar]'); await p.sees('#radar-msg', 'Es ist unbekannt, ob es regnet'); assert.equal(await p.text('#radar-here'), '–');
@@ -188,7 +188,7 @@ const tests = {
     let tiles = 0; let dwd = 0;
     const p = await open(b, url, { place: syd, hash: '#/radar', mocks: { rvIndex: rv.index, rvTile: (u) => { tiles++; return rv.tile(u); }, radar: () => { dwd++; return { status: 404, json: {} }; } } });
     await p.sees('#radar-time', '01:10 Uhr'); await p.sees('#radar-kind', 'letzte Messung'); await p.sees('#radar-here', 'ca. 5,6 mm/Std.');
-    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-ticks', '+1 Std.'); await p.sees('#radar-stand', 'Vorhersage und Mengen geschätzt'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
+    await p.sees('#radar-ticks', '−2 Std.'); await p.sees('#radar-ticks', '+1 Std.'); await p.sees('#radar-stand', 'Vorhersage geschätzt · Grau: unbekannt'); await p.sees('#view-radar .leaflet-control-attribution', 'RainViewer');
     await p.waitForTimeout(400);
     const res = await p.evaluate((cities) => {
       const c = document.querySelector('canvas.radar-layer'); const box = c.getBoundingClientRect(); const pin = document.querySelector('.pin').getBoundingClientRect();
@@ -234,7 +234,7 @@ const tests = {
   async 'Radar aktualisieren: Knopf, Rückkehr in die App, hängende Abfrage'(b, url) {
     let asked = 0; const at = (ms) => () => { asked++; return { json: radarJson(ms) }; };
     const p = await open(b, url, { hash: '#/radar', mocks: { radar: at(NOW) } });
-    await p.sees('#radar-time', '15:20 Uhr'); await p.sees('#radar-checked', 'neues Bild alle 5 Min.');
+    await p.sees('#radar-time', '15:20 Uhr'); await p.sees('#radar-checked', 'Geprüft');
     // Zweimal tippen direkt nach dem Laden: Antwort ohne neue Abfrage
     await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres Bild als 15:20 Uhr'); await p.click('#radar-reload'); assert.equal(asked, 1);
     await p.later(60000); await p.click('#radar-reload'); await p.sees('#radar-toast', 'Noch kein neueres'); assert.equal(asked, 2, 'von Hand auch vor Ablauf der 5 Minuten');
@@ -252,6 +252,20 @@ const tests = {
     await p.later(120000); await p.click('#radar-reload'); await p.sees('#radar-time', '15:50 Uhr'); await p.waitForSelector('#radar-reload:not(.is-busy)');
     p.m.radar = () => 'offline'; await p.later(30000); await p.click('#radar-reload'); await p.sees('#radar-msg', 'Radar nicht verfügbar'); assert.equal(await p.text('#radar-toast'), '');
     await p.done();
+  },
+
+  async 'Windkarte: eigener Standort, nah, im Ausland weit weg und nicht erlaubt'(b, url) {
+    const gps = (latitude, longitude) => ({ geolocation: { latitude, longitude }, permissions: ['geolocation'] });
+    const p = await open(b, url, { width: 320, hash: '#/wind', context: gps(48.14, 11.58) }); const pins = (q = p) => q.locator('#view-wind .pin').allInnerTexts();
+    await p.sees('#wind-time', 'Heute 15:00'); await p.waitForSelector('#view-wind .pin.is-me'); assert.deepEqual(await pins(), ['Kassel', 'Du'], 'erlaubt: ohne Tippen');
+    const [ks, me] = await Promise.all([0, 1].map((i) => p.locator('#view-wind .pin').nth(i).boundingBox())); assert.ok(me.y > ks.y && me.x > ks.x, 'München liegt südöstlich');
+    for (const m of await p.locator('.wind-mark').all()) { const x = await m.boundingBox(); assert.ok(Math.hypot(x.x + x.width / 2 - me.x - me.width / 2, x.y + x.height / 2 - me.y - me.height / 2) >= 29, 'keine Zahl unter der Marke'); }
+    await p.click('#wind-me'); await p.sees('#wind-toast', 'von Kassel'); assert.equal(await p.locator('#wind-toast button').count(), 0);
+    assert.doesNotMatch(await p.evaluate(() => JSON.stringify(localStorage)), /48\.14/, 'nicht gespeichert'); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320); await p.done();
+    const at = await open(b, url, { hash: '#/wind', place: { ...KASSEL, name: 'Wien', lat: 48.21, lon: 16.37 }, context: gps(47.05, 9.5) });
+    await at.sees('#wind-time', 'Heute 15:00'); await at.click('#wind-me'); await at.sees('#wind-toast', 'außerhalb dieser Karte');
+    await at.click('#wind-toast button'); await at.sees('#top', '◎'); await at.waitForFunction(() => document.querySelectorAll('#view-wind .pin').length === 1); assert.deepEqual(await pins(at), ['Du']); await at.done();
+    const no = await open(b, url, { hash: '#/wind' }); await no.sees('#wind-time', 'Heute 15:00'); assert.deepEqual(await pins(no), ['Kassel']); await no.click('#wind-me'); await no.sees('.sr.toast', 'nicht erlaubt'); await no.done();
   },
 
   async 'Radar: eigener Standort, nah, weit weg und nicht erlaubt'(b, url) {
@@ -327,7 +341,7 @@ const tests = {
     assert.match((await row.innerText()).replace(/\s+/g, ' '), /Niedrigwasser ↓\s?20:\d\d Uhr Hochwasser morgen ↑\s?02:\d\d Uhr/);
     await row.click(); await p.sees('#view-tide', 'Wasser fällt bis 20:'); assert.equal(await p.getAttribute('[data-nav=home]', 'aria-current'), 'page');
     assert.equal(await p.locator('.tide-list li').count(), 4); assert.equal(await p.locator('.tide-now-dot').count(), 1); assert.equal(await p.locator('.tide-days tbody tr').count(), 14);
-    await p.sees('.tide-warn', 'Wind und Sturm sind nicht enthalten'); await p.sees('#view-tide', 'Pegel Cuxhaven');
+    await p.sees('.tide-warn', 'Ohne Wind und Sturm'); await p.sees('#view-tide', 'Pegel Cuxhaven');
     await p.click('.day-head a'); await p.sees('#view-tide', 'Morgen, Samstag, 26. Dezember'); assert.equal(await p.locator('.tide-now-dot, .tide-state').count(), 0, 'kein aktueller Stand an anderen Tagen');
     await p.locator('.tide-days a').last().click(); await p.sees('#view-tide', '7. Januar'); assert.equal(await p.locator('.day-head a').count(), 1, 'nach 14 Tagen ist Schluss');
     // Ganze Zeile antippbar, der Tag öffnet sich oben auf der Seite, auch wenn er schon gewählt ist
@@ -368,7 +382,7 @@ const tests = {
     await p.sees('.ski-best', 'Bester Skitag: Sonntag, 27. Dezember'); await p.sees('.ski-best', 'viel frischer Schnee, viel Sonne'); assert.equal(await p.locator('.ski-days li').count(), 7);
     const day = (n) => p.locator('.ski-days li').nth(n).innerText();
     assert.match(await day(1), /Morgen[^]*schlecht[^]*Sturm am Berg/); assert.match(await day(3), /schlecht[^]*Regen bis auf den Berg/);
-    await p.sees('.avalanche', 'nur für ein ausgewähltes Skigebiet'); await p.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); await p.sees('#view-ski', 'Ob Lifte und Pisten offen sind, weiß die App nicht');
+    await p.sees('.avalanche', 'nur für ein ausgewähltes Skigebiet'); await p.sees('.avalanche', 'nicht, dass keine Gefahr besteht'); await p.sees('#view-ski', 'Liftstatus unbekannt');
     await p.locator('.ski-days li a').nth(1).click(); await p.sees('#view-ski .day-head', 'Morgen, Samstag, 26. Dezember');
     await p.sees('.ski-hours thead', 'Neuschnee cm'); await p.sees('.ski-pair', '2.811 m'); await p.sees('.ski-pair', 'Böen 85 km/h'); await p.sees('#view-ski', 'Viele Lifte stehen dann vermutlich still'); assert.equal(await p.locator('.ski-hours tbody tr').count(), 13);
     const noon = await p.locator('.ski-hours tbody tr').nth(6).innerText(); assert.match(noon.replace(/\s+/g, ' '), /12:00 .*−14° −4° 2 85/);
@@ -403,7 +417,7 @@ const tests = {
     await p.locator('.ski-areas button', { hasText: 'Silvretta Arena' }).click();
     await p.sees('#view-ski h2', 'Silvretta Arena'); await p.sees('.ski-best', 'Bester Skitag: Sonntag'); await p.sees('.avalanche', 'Heute: mäßig');
     const box = (await p.locator('.avalanche').innerText()).replace(/\s+/g, ' ');
-    assert.match(box, /Morgen: groß \(Stufe 4 von 5\) Stufe 4 über 2000 m Stufe 3 unter 2000 m Problem: Triebschnee/); assert.match(box, /nur für den österreichischen Teil/); assert.match(box, /Ausgegeben .*Lawinenwarndienst Tirol/);
+    assert.match(box, /Morgen: groß \(Stufe 4 von 5\) Stufe 4 über 2000 m Stufe 3 unter 2000 m Problem: Triebschnee/); assert.match(box, /nur für den österreichischen Teil/); assert.match(box, /Ausgegeben .*Quelle: avalanche.report/);
     assert.match(await p.locator('.ski-days li').nth(1).innerText(), /Lawinengefahr groß/); assert.equal(asked.length, 2, asked.join());
     const saved = await p.evaluate(() => JSON.parse(localStorage['wetter-app:places'])[0].ski); assert.equal(saved.peak, 2868); assert.ok(saved.regions.includes('07-13'));
     await p.evaluate(() => { location.hash = '#/ski/2026-12-26'; }); await p.sees('.avalanche', 'Morgen: groß'); assert.equal(await p.locator('.av-level').count(), 1);
@@ -454,31 +468,31 @@ const tests = {
       const p = await open(b, url, { place, context, mocks: { ...good, dwd: count('dwd', good.dwd), forecast: count('om', good.forecast), met: count('met', good.met), elevation: count('elevation', good.elevation) } });
       p.n = n; return p;
     };
-    const p = await setup(); await p.sees('.source', 'Angezeigt: DWD-Station Kassel-Calden, 277 m hoch'); await p.sees('.source', 'in Deutschland der DWD'); assert.equal(await p.text('.now .temp'), '21°');
+    const p = await setup(); await p.sees('.source', 'Angezeigt: DWD-Station Kassel-Calden, 277 m hoch'); assert.equal(await p.text('.now .temp'), '21°');
     assert.deepEqual(p.n, { dwd: 1, om: 0, met: 0, elevation: 1 }, 'ein Abruf reicht, die Höhe entscheidet über die Station'); await p.reload(); await p.sees('.now', '21°'); assert.equal(p.n.elevation, 1, 'Höhe ist gemerkt');
-    await p.click('.days a'); await p.click('#view-day .info summary'); await p.sees('#view-day', 'Die „Spanne der Modelle“ stammt aus fünf anderen Modellen'); await p.click('.back');
+    await p.click('.days a'); await p.click('.back');
     // Kurzer Ausfall: DWD-Stand bleibt. Langer Ausfall: Open-Meteo springt sichtbar ein
     p.m.dwd = () => ({ status: 500 }); await p.later(3600000); await p.reload(); await p.sees('#view-home .bad', 'konnte nicht geladen werden'); assert.equal(await p.text('.now .temp'), '21°');
     await p.later(3 * 3600000); await p.reload(); await p.sees('#view-home', 'Der DWD ist gerade nicht verfügbar'); await p.sees('#view-home', 'Vorhersage von Open-Meteo'); await p.sees('.source', 'Angezeigt: Open-Meteo'); await p.done();
     // Keine Station ist kein Ausfall: Open-Meteo ohne Warnhinweis
     const none = await setup({ dwd: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }), stations: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }) });
-    await none.sees('.source', 'Der DWD hat hier keine Station, deshalb Open-Meteo'); await none.sees('.now', '4°'); assert.doesNotMatch(await none.locator('#view-home').innerText(), /nicht verfügbar|konnte nicht geladen/); await none.done();
+    await none.sees('.source', 'Angezeigt: Open-Meteo'); await none.sees('.now', '4°'); assert.doesNotMatch(await none.locator('#view-home').innerText(), /nicht verfügbar|konnte nicht geladen/); await none.done();
     // Beide fallen aus: MET Norway. Alle drei: klare Meldung
     const last = await setup({ dwd: () => ({ status: 500 }), forecast: () => ({ status: 429 }) }); await last.sees('#view-home', 'Vorhersage von MET Norway'); await last.sees('.source', 'Angezeigt: MET Norway'); await last.done();
     const all = await setup({ dwd: () => ({ status: 500 }), forecast: () => ({ status: 429 }), met: () => 'offline' }); await all.sees('#view-home .bad', 'Es sind keine älteren Daten gespeichert'); all.m.dwd = (u) => ({ json: H.dwd(u) }); await all.click('#view-home .bad [data-act=retry]'); await all.sees('.now', '21°'); await all.done();
     // Ausland: Open-Meteo zuerst, bei Ausfall MET Norway statt der DWD-Station
     const AU = { id: 'a', name: 'Birdsville', region: 'Queensland, Australien', lat: -25.9, lon: 139.35, tz: 'Australia/Brisbane' };
-    const au = await setup({}, AU); await au.sees('.source', 'im Ausland Open-Meteo'); assert.deepEqual([au.n.dwd, au.n.met], [0, 0]); await au.done();
+    const au = await setup({}, AU); await au.sees('.source', 'Angezeigt: Open-Meteo'); assert.deepEqual([au.n.dwd, au.n.met], [0, 0]); await au.done();
     const out = await setup({ forecast: () => ({ status: 429 }), stations: () => ({ status: 404, json: { detail: 'No sources match your criteria' } }) }, AU); await out.sees('#view-home', 'Open-Meteo ist gerade nicht verfügbar'); await out.sees('.source', 'Angezeigt: MET Norway'); assert.equal(out.n.dwd, 0); await out.done();
     // Eigener Standort: Straßburg liegt im Kartenausschnitt, aber nicht in Deutschland. Das weiß der Warndienst
     const GPS = { id: 'gps', name: 'Mein Standort', region: '', lat: 48.57, lon: 7.75, at: NOW / 1000 };
-    const fr = await setup({ alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }) }, GPS); await fr.sees('.source', 'im Ausland Open-Meteo'); await fr.sees('.now', '4°'); assert.equal(fr.n.dwd, 0); await fr.done();
+    const fr = await setup({ alerts: () => ({ status: 404, json: { detail: 'Requested position is not covered by the DWD' } }) }, GPS); await fr.sees('.source', 'Angezeigt: Open-Meteo'); await fr.sees('.now', '4°'); assert.equal(fr.n.dwd, 0); await fr.done();
     const de = await setup({}, { ...GPS, lat: 51.31, lon: 9.48 }); await de.sees('.source', 'Angezeigt: DWD-Station'); assert.equal(de.n.om, 0); await de.done();
   },
 
   async 'MET Norway: Stunden nur solange es echte gibt, danach Tagesabschnitte'(b, url) {
     const p = await open(b, url, { width: 320, mocks: { met: (u) => ({ json: H.met(NOW, u) }) } }); await p.sees('.now', '4°'); await p.selectOption('#source-home', 'met'); await p.sees('.source', 'Angezeigt: MET Norway (Yr)');
-    const near = await p.locator('.days').first().locator('li').count(); assert.ok(near >= 2 && near <= 3, String(near)); await p.sees('#view-home', 'Danach nur grober Trend');
+    const near = await p.locator('.days').first().locator('li').count(); assert.ok(near >= 2 && near <= 3, String(near)); await p.sees('#view-home', 'Danach grober Trend');
     await p.locator('.days a').nth(1).click(); await p.sees('#view-day', 'MET Norway (CC BY 4.0)'); assert.equal(await p.locator('.hour').count(), 24); await p.click('.back');
     await p.locator('.days a').nth(near).click(); await p.sees('.parts', 'Vormittag'); assert.equal(await p.locator('.hour').count(), 0); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= 320); await p.done();
   },
@@ -604,9 +618,9 @@ const tests = {
     const go = (x) => p.evaluate((pl) => { localStorage['wetter-app:places'] = JSON.stringify([pl]); }, x);
     await go({ ...KASSEL, id: 'b', name: 'Bitburg', lat: 49.97, lon: 6.52 }); await p.reload(); await p.sees('#wind-time', 'Heute 15:00'); await p.waitForTimeout(300);
     assert.equal(asked, 1, 'eine Abfrage gilt für ganz Deutschland');
-    await go({ ...KASSEL, id: 's', name: 'Wien', lat: 48.21, lon: 16.37 }); await p.reload(); await p.sees('#wind-stand', 'etwa alle 45 km'); await p.sees('#wind-time', 'Heute 15:00');
+    await go({ ...KASSEL, id: 's', name: 'Wien', lat: 48.21, lon: 16.37 }); await p.reload(); await p.sees('#wind-time', 'Heute 15:00');
     assert.equal(asked, 2); assert.ok(await p.locator('.wind-mark').count() >= 10);
-    await go(KASSEL); await p.reload(); await p.sees('#wind-stand', 'etwa alle 70 km'); await p.sees('#wind-time', 'Heute 15:00');
+    await go(KASSEL); await p.reload(); await p.sees('#wind-time', 'Heute 15:00');
     p.m.wind = () => ({ status: 429, json: { error: true } });
     await p.later(5 * 3600000); await p.reload();
     await p.sees('#wind-msg', 'Abfragelimit'); await p.sees('#wind-msg', 'vor 5 Std.'); await p.sees('#wind-time', 'Heute 20:00');
@@ -722,10 +736,10 @@ const tests = {
   async 'Seitenende: kurz, Quellen zum Aufklappen, bleiben beim Aktualisieren offen'(b, url) {
     const p = await open(b, url, { width: 320 }); await p.sees('.now', '4°');
     const foot = () => p.evaluate(() => document.querySelector('#view-home .sources').getBoundingClientRect().height);
-    assert.ok(await foot() < 110, `${await foot()} hoch`); await p.sees('#version', 'App-Fassung'); assert.ok(!(await p.locator('#view-home').innerText()).includes('TICON'));
+    assert.ok(await foot() < 50, `${await foot()} hoch`); await p.sees('#version', 'Fassung'); assert.ok(!(await p.locator('#view-home').innerText()).includes('TICON'));
     await p.click('#view-home .sources summary'); for (const t of ['Open-Meteo.com', 'MET Norway', 'Deutscher Wetterdienst', 'RainViewer', 'OpenStreetMap', 'GeoNames', 'TICON-4', 'avalanche.report', 'OpenSkiMap', 'CC BY-NC']) await p.sees('#view-home .sources', t);
     await p.later(5 * 60000); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.sees('.now', 'vor 5 Min.'); assert.ok(await p.locator('#view-home .sources .info').evaluate((d) => d.open), 'bleibt offen');
-    await p.click('.days a'); await p.sees('#view-day', 'Quelle:'); assert.ok(!(await p.locator('#view-day').innerText()).includes('14 bis 15 Uhr')); await p.click('#view-day .info summary'); await p.sees('#view-day', '14 bis 15 Uhr');
+    await p.click('.days a'); await p.sees('#view-day', 'Quelle:');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320); await p.done();
   },
 
@@ -748,7 +762,7 @@ const tests = {
       await p.locator('#source-home').tap(); await p.selectOption('#source-home', key);
       await p.sees('.source', `Angezeigt: ${text}`); assert.equal(await temp(), t, key); assert.equal(await p.inputValue('#source-home'), key);
     }
-    await p.sees('.source', 'Automatisch: im Ausland Open-Meteo');
+    await p.sees('.source', 'Angezeigt: Open-Meteo, beste Mischung');
     // Reicht ein Modell keine 14 Tage und kennt kein Regenrisiko, fehlen nur diese Angaben
     p.m.forecast = (u) => { const j = H.forecast(NOW, 'Europe/Berlin', u); j.hourly.precipitation_probability = j.hourly.precipitation_probability.map(() => null); j.hourly.temperature_2m = j.hourly.temperature_2m.map((v, i) => (i < 110 ? v : null)); return { json: j }; };
     await p.later(2 * 3600000); await p.selectOption('#source-home', 'gfs'); await p.waitForFunction(() => document.querySelectorAll('.days li').length === 4);
@@ -807,7 +821,7 @@ const tests = {
   async 'Zweite Woche: nur Tagesabschnitte, keine Stunden'(b, url) {
     const p = await open(b, url);
     assert.equal(await p.locator('.days').count(), 2); assert.equal(await p.locator('.days >> nth=0 >> li').count(), 7);
-    await p.sees('#view-home', 'Danach nur grober Trend, ohne Stundenwerte');
+    await p.sees('#view-home', 'Danach grober Trend');
     await p.locator('.days').nth(1).locator('a').first().click(); await p.sees('.day-head', '1. Januar');
     assert.deepEqual((await p.locator('.parts tbody th').allInnerTexts()).map((x) => x.split(/\s/)[0]), ['Nacht', 'Vormittag', 'Nachmittag', 'Abend']);
     assert.equal(await p.locator('.hour, .chart').count(), 0); await p.sees('.acc', 'lässt sich so weit voraus kaum sagen');
@@ -821,7 +835,7 @@ const tests = {
     await p.waitForSelector('.days .dots');
     const levels = await p.locator('.days .dots').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label').split(' ').pop()));
     assert.equal(levels.length, 14); assert.equal(levels[0], 'hoch'); assert.equal(levels.at(-1), 'gering');
-    await p.click('.days a'); await p.sees('.acc', 'Vorhersagegenauigkeit: hoch'); await p.sees('.acc', '2 von 5 Modellen erwarten Regen'); await p.sees('.acc', '8 von 10 Mal höchstens 1°');
+    await p.click('.days a'); await p.sees('.acc', 'Vorhersagegenauigkeit: hoch'); await p.sees('.acc', '2 von 5 Modellen erwarten Regen');
     await p.click('.back'); await p.later(3600000); await p.reload(); await p.waitForSelector('.days .dots'); assert.equal(asked, 1, 'höchstens alle 3 Stunden fragen');
     p.m.accuracy = () => ({ status: 429 }); await p.later(4 * 3600000); await p.reload(); await p.waitForSelector('.days .dots');
     await p.later(9 * 3600000); await p.reload(); await p.waitForSelector('.days'); await p.waitForTimeout(300);

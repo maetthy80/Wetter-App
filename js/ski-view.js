@@ -1,5 +1,4 @@
 // Seite "Ski": Überblick über die nächsten Tage und ein Tag Stunde für Stunde, jeweils für Berg und Tal.
-import { info } from './info.js';
 import { LEVEL_NAME, OFFICE, statesOf } from './avalanche.js';
 import { CLOSE, OPEN, bestDay } from './ski.js';
 import { addDays, age, dateTime, dayDate, dayDateLong, dayKey, dayName, time } from './time.js';
@@ -52,8 +51,7 @@ export function skiDayHtml({ ski, day, tz, now }) {
   const row = (h) => `<tr class="${h.t <= now && now < h.t + 3600 ? 'is-now' : h.t + 3600 <= now ? 'past' : ''}"><th scope="row">${time(h.t, tz)}</th><td class="ic">${icon(h.peak.code, h.isDay, '', h.peak.gust)}<span class="sr">${weatherText(h.peak.code)}</span></td>
     <td class="t">${int(h.peak.temp)}°</td><td>${int(h.valley.temp)}°</td><td class="grp m">${h.peak.rain >= 0.1 && h.peak.rain * 0.7 > h.peak.snow ? 'Regen' : cm(h.peak.snow)}</td><td class="grp${h.peak.gust >= 75 ? ' g2' : h.peak.gust >= 55 ? ' g1' : ''}">${int(h.peak.gust)}</td></tr>`;
   return `<section class="card ski-day" aria-label="Berg und Tal"><p>${dots(day.level)} <strong>Skitag: ${WORD[day.level]}</strong><br>${day.why.join(', ')}</p>${pair(ski, day)}</section>${lifts(day)}
-    <table class="hours ski-hours"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter am Berg</span></th><th scope="col">Berg</th><th scope="col">Tal</th><th scope="col" class="grp">Neuschnee cm</th><th scope="col" class="grp">Böen Berg</th></tr></thead><tbody>${hours.map(row).join('')}</tbody></table>
-    <p class="stand">Oben: ${OPEN} bis ${CLOSE} Uhr, Neuschnee ganzer Tag. Böen in km/h.</p>`;
+    <table class="hours ski-hours"><thead><tr><th scope="col">Zeit</th><th scope="col"><span class="sr">Wetter am Berg</span></th><th scope="col">Berg</th><th scope="col">Tal</th><th scope="col" class="grp">Neuschnee cm</th><th scope="col" class="grp">Böen Berg</th></tr></thead><tbody>${hours.map(row).join('')}</tbody></table>`;
 }
 
 // ---------- Lawinen ----------
@@ -86,7 +84,7 @@ export function avalancheHtml({ ski, entry, today, day, now, tz, retry }) {
   const at = Math.max(0, ...shown.map((k) => data.days[k]?.published ?? 0));
   return box(`${bad}${shown.map((k) => avalancheDay(data.days[k], dayName(k, today), k === next)).join('')}
     ${ski.abroad ? '<p>Gilt nur für den österreichischen Teil des Skigebiets.</p>' : ''}<p>${official}</p>
-    <p class="stand">${at ? `Ausgegeben ${dateTime(at, tz, now)} Uhr. ` : ''}Quelle: Lawinenwarndienst ${states.map((x) => OFFICE[x][0]).join(', ')} über ${ext('https://avalanche.report/', 'avalanche.report')}, ${ext('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}, gekürzt. Höchste Stufe im Skigebiet.</p>`);
+    <p class="stand">${at ? `Ausgegeben ${dateTime(at, tz, now)} Uhr. ` : ''}Quelle: ${ext('https://avalanche.report/', 'avalanche.report')}, ${ext('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}, gekürzt</p>`);
 }
 
 // ---------- Einrichten ----------
@@ -94,7 +92,7 @@ export function skiAreasHtml(areas, ski) {
   if (areas === null) return '<p class="notice">Skigebiete werden geladen …</p>';
   if (!areas.length) return '';
   return `<section aria-label="Skigebiete in der Nähe"><h2>Skigebiet wählen</h2><ul class="card ski-areas">${areas.map((a) => `<li><button type="button" data-act="ski-area" data-name="${esc(a.n)}"${a.n === ski?.name ? ' aria-current="true"' : ''}><strong>${esc(a.n)}</strong><small>${metres(a.v)} bis ${metres(a.p)} m${a.slopes ? ` · ${a.slopes} km Pisten` : ''} · ${a.km < 1 ? 'hier' : `${Math.round(a.km)} km entfernt`}</small></button></li>`).join('')}</ul>
-    <p class="stand">Skigebiete: ${ext('https://openskimap.org/', 'OpenSkiMap')}, © ${ext('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (ODbL), ohne Gewähr</p></section>`;
+    <p class="stand">${ext('https://openskimap.org/', 'OpenSkiMap')}, © ${ext('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} (ODbL)</p></section>`;
 }
 
 export function skiForm(ski, elevation, message, listed) {
@@ -107,4 +105,4 @@ export function skiForm(ski, elevation, message, listed) {
 /** Hinweis, dass gerade der Ersatz zu sehen ist */
 export const skiBackupHtml = ({ station: s, coarseFrom }, tz, peak, noToday) => `<p class="notice">Open-Meteo antwortet gerade nicht. Du siehst Ersatzwerte: Temperatur und Schnee von MET Norway, ${s ? `Wind und Sonne von der DWD-Station ${esc(s.name)} (${metres(Math.round(s.height))} m, ${Math.round(s.km)} km entfernt)${peak - s.height > 300 ? '. Sie liegt deutlich tiefer, am Gipfel ist der Wind meist stärker' : ''}` : 'der Wind am Berg ist unbekannt'}. ${noToday ? 'Der heutige Tag fehlt. ' : ''}${coarseFrom ? `Ab ${dayDateLong(dayKey(coarseFrom, tz))} sind die Stundenwerte grob.` : ''}</p>`;
 
-export const skiNote = (at, now, backup) => `<p class="stand">Geladen ${age(at, now)} · ${backup ? `${ext('https://www.met.no/en', 'MET Norway')} (CC BY 4.0) und ${ext('https://www.dwd.de/', 'Deutscher Wetterdienst')} über ${ext('https://brightsky.dev/', 'Bright Sky')}, umgerechnet` : ext('https://open-meteo.com/', 'Open-Meteo.com')}. Ob Lifte und Pisten offen sind, weiß die App nicht.</p>${info('ski', `<p>„Gut“, „mittel“ und „schlecht“ sind eine Faustregel der App aus Sonne, Neuschnee, Wind, Wolken und Regen. Ab Lawinenstufe 4 gilt ein Tag nie als gut.</p><p>Neuschnee ist gerechnet, nicht gemessen. „Frischer Schnee“ zählt die 24 Stunden vor ${OPEN} Uhr.</p>`)}`;
+export const skiNote = (at, now, backup) => `<p class="stand">Geladen ${age(at, now)} · ${backup ? `${ext('https://www.met.no/en', 'MET Norway')} (CC BY 4.0) und ${ext('https://www.dwd.de/', 'Deutscher Wetterdienst')} über ${ext('https://brightsky.dev/', 'Bright Sky')}, umgerechnet` : ext('https://open-meteo.com/', 'Open-Meteo.com')} · Liftstatus unbekannt</p>`;
