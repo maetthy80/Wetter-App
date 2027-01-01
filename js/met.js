@@ -55,7 +55,7 @@ export function parseMet(json, place, tz) {
       if (hi !== null && hi > Math.max(...ends)) temp = hi; else if (lo !== null && lo < Math.min(...ends)) temp = lo;
     }
     return { t: s.t, temp, isDay: sunPosition(s.t + 1800, place).alt > -0.833, wind: kmh(at('wind_speed')), dir: num(s.a.wind_from_direction), gust: kmh(num(s.a.wind_speed_of_gust)),
-      code: metCode(s.next?.summary?.symbol_code), prob: num(s.next?.details?.probability_of_precipitation), mm: rainPerHour(s), feels: at('apparent_air_temperature'), uv: null,
+      code: metCode(s.next?.summary?.symbol_code), prob: num(s.next?.details?.probability_of_precipitation), mm: rainPerHour(s), humidity: at('relative_humidity'), feels: at('apparent_air_temperature'), uv: null,
       cloud: at('cloud_area_fraction'), low: at('cloud_area_fraction_low'), mid: at('cloud_area_fraction_medium'), high: at('cloud_area_fraction_high'), sun: null, coarse: s.n > 1 };
   });
   return { tz, hours, current: null, elevation: null };

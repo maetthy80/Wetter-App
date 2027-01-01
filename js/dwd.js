@@ -49,6 +49,9 @@ export function dwdCode({ condition, precipitation, precipitation_probability: p
 /** 'GARMISCH-PARTENKIRCH' wird 'Garmisch-Partenkirch' */
 const properCase = (s) => String(s ?? '').toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 
+/** Die Vorhersage nennt nur den Taupunkt: Luftfeuchtigkeit in % daraus (Magnus-Formel) */
+const humidityOf = (temp, dew) => { const e = (x) => Math.exp((17.625 * x) / (243.04 + x)); return temp === null || dew === null ? null : Math.min(100, (100 * e(dew)) / e(temp)); };
+
 /** Regen, Risiko, Böen und Wetterart gelten wie bei Open-Meteo für die vergangene Stunde und werden verschoben. */
 export function parseDwd(json, place, tz) {
   const rows = json?.weather;
@@ -63,7 +66,7 @@ export function parseDwd(json, place, tz) {
       t, temp: num(r.temperature), wind: num(r.wind_speed), dir: num(r.wind_direction),
       isDay: sunPosition(t + 1800, place).alt > -0.833,
       code: dwdCode(after), prob: num(after.precipitation_probability), mm: num(after.precipitation), gust: num(after.wind_gust_speed),
-      feels: null, uv: null, cloud: num(r.cloud_cover), low: null, mid: null, high: null, sun: num(after.sunshine),
+      humidity: num(r.relative_humidity) ?? humidityOf(num(r.temperature), num(r.dew_point)), feels: null, uv: null, cloud: num(r.cloud_cover), low: null, mid: null, high: null, sun: num(after.sunshine),
     });
   }
   const s = json.sources?.find((x) => x.observation_type === 'forecast');

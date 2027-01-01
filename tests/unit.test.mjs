@@ -1,7 +1,8 @@
 // Start: node --test tests/unit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { addDays, age, dateTime, endTime, dayKey, dayName, startOfDay, time, tzShort } from '../js/time.js';
 import { accuracyUrl, COMPARED, dayAccuracy, errorOf, levelOfError, parseAccuracy, rangeAt } from '../js/accuracy.js';
@@ -400,6 +401,13 @@ test('DWD-Symbole: unsicherer Regen zeigt die Bewölkung', () => {
   assert.equal(code(undefined, undefined, undefined, null), null);
 });
 
+test('Luftfeuchtigkeit beim DWD: gemessen oder aus dem Taupunkt', () => {
+  const t0 = sec('2026-12-25T12:00:00Z'); const row = (i, x) => ({ timestamp: new Date((t0 + i * 3600) * 1000).toISOString(), temperature: 20, ...x });
+  const fc = parseDwd({ weather: [row(0, { relative_humidity: 81 }), row(1, { dew_point: 10 }), row(2, { dew_point: 20 }), row(3, {}), row(4, {})], sources: [{ observation_type: 'forecast', station_name: 'X' }] }, { lat: 51, lon: 9 }, 'Europe/Berlin');
+  assert.deepEqual(fc.hours.map((h) => h.humidity && Math.round(h.humidity)), [81, 53, 100, null]); // Tabelle: 20° und Taupunkt 10° = 52 bis 53 %
+  assert.equal(Math.round(currentWeather(fc, t0 + 3700).humidity), 53);
+});
+
 test('DWD-Station: Tal statt Berg', () => {
   // Echte Stationen um Garmisch (701 m)
   const s = (station_name, distance, height, observation_type = 'forecast') => ({ station_name, distance, height, observation_type, lat: 47.5, lon: 11.1 });
@@ -727,6 +735,16 @@ test('Windzeichen am Symbol: drei Stufen ab 30, 45 und 65 km/h Böen, am Tag nur
 test('Fassung in app.js und sw.js stimmen überein', () => {
   const at = (f, re) => re.exec(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))[1];
   assert.equal(at('js/app.js', /const VERSION = (\d+);/), at('sw.js', /shell-v(\d+)'/));
+});
+
+test('Service Worker: alle Module sind vorgemerkt, und die Prüfsumme passt zum Inhalt', () => {
+  const root = new URL('../', import.meta.url);
+  const sw = readFileSync(new URL('sw.js', root), 'utf8');
+  const files = [...sw.slice(sw.indexOf('FILES = ['), sw.indexOf('];')).matchAll(/'(\.\/[^']*)'/g)].map((m) => m[1]);
+  for (const f of readdirSync(new URL('js/', root))) assert.ok(files.includes(`./js/${f}`), `${f} fehlt in FILES`);
+  const hash = createHash('sha256');
+  for (const f of files) hash.update(f).update(readFileSync(new URL(f === './' ? 'index.html' : f, root)));
+  assert.equal(/CONTENT = '([^']*)'/.exec(sw)[1], hash.digest('hex').slice(0, 12), 'CONTENT in sw.js anpassen');
 });
 
 test('Radar im Ausland: Schätzung folgt der Zugrichtung, von außen Kommendes ist unbekannt', () => {

@@ -251,7 +251,7 @@ export class RadarView {
     let html = '';
     if (e?.error?.kind === 'uncovered') html = '<p class="notice">Für diesen Ort gibt es kein Radar in der Nähe. Es ist unbekannt, ob es regnet.</p>';
     else if (e?.error) {
-      html = `<p class="notice bad"><strong>Radar nicht verfügbar.</strong> ${e.error.message}. ${
+      html = `<p class="notice bad"><strong>Radar nicht verfügbar.</strong> ${esc(e.error.message)}. ${
         e.data ? `Du siehst den letzten Stand (${age(e.data.base, now)}).` : 'Es ist unbekannt, ob es regnet.'} ${RETRY}</p>`;
     } else if (!e?.data) html = '<p class="notice">Radar wird geladen …</p>';
     else if (now - e.data.base > (this.abroad ? 1800 : 1200)) html = `<p class="notice bad">Radarbild ist alt: letzte Messung ${age(e.data.base, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;

@@ -52,9 +52,11 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Home-Bildschirm legt.
 
 ## Aufbau und Erkenntnisse
-- `js/` Module ohne Build-Schritt, `vendor/leaflet/` lokal eingebunden (1.9.4), `sw.js` hält nur die App
+- `js/` Module ohne Build-Schritt, `vendor/leaflet/` lokal eingebunden (1.9.4), `sw.js` hält die App
   selbst offline bereit. Neue Dateien dort in `FILES` eintragen und die Nummer in `CACHE` erhöhen,
-  dieselbe Nummer samt Datum in `VERSION` (`js/app.js`), sie steht unten auf der Startseite. Eine im Hintergrund offene App lud sich bis Fassung 36 nie neu (Rückmeldung vom 31.12.2026); seitdem
+  dieselbe Nummer samt Datum in `VERSION` (`js/app.js`), sie steht unten auf der Startseite. Zuletzt `CONTENT` in `sw.js` anpassen, den Wert nennt der Unit-Test.
+  Seit Fassung 51 (02.01.2027) startet die App immer zuerst aus dem Speicher und holt neue Fassungen im Hintergrund: Vorher dauerte der Start bei schlechtem Netz gemessen 14 bis 20 Sekunden, jetzt 0,3. Dateien aus `data/` bleiben nach dem ersten Abruf bis zur nächsten Fassung gespeichert.
+  Eine im Hintergrund offene App lud sich bis Fassung 36 nie neu (Rückmeldung vom 31.12.2026); seitdem
   sieht sie beim Zurückkehren nach (`applyUpdate`) und lädt neu, aber nicht mitten im Lesen oder Tippen.
 - CORS geprüft am 25.12.2026 im Browser: alle Dienste und die OSM-Kacheln sind freigegeben.
 - Radar: Ohne `last_date` endet die Antwort nach +1 Stunde. `source` nennt den Messzeitpunkt; Bilder
@@ -104,6 +106,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
   Region werden daraus gelesen, damit Favoriten erhalten bleiben.
 - Ortssuche (`js/search.js`, Rückmeldung vom 01.01.2027, „Eden“ in Australien nicht gefunden): Der Dienst kennt nur bloße Ortsnamen und sortiert nicht nach Nähe. Die App holt deshalb 100 Treffer und zeigt zehn, Orte im Land oder in der
   Nähe des gewählten Ortes weiter oben (`rankPlaces`). Ergibt der ganze Text nichts, trennt sie den Zusatz ab: Land (deutsch oder englisch), australischer Staat auch abgekürzt, sonst Region.
+- Speicher des Browsers (Prüfung vom 02.01.2027): Ein Ort in Deutschland belegt rund 200 KB (allein die DWD-Antwort 100 KB), iPhones erlauben nur wenige MB. Ist er voll, wirft `write` die ältesten Wetterdaten weg, vorher ließen sich dann keine Orte mehr speichern.
+- „Mein Standort“ und „Automatisch“: Ob der Standort in Deutschland liegt, sagt der Warndienst. Fern von Deutschland wartet die App nicht darauf, sonst höchstens 4 Sekunden (vorher 15, wenn Bright Sky hing).
+- Luftfeuchtigkeit beim DWD: Die Vorhersage nennt nur den Taupunkt, `js/dwd.js` rechnet sie daraus.
 - Später eintreffende Angaben zum Ort (Name, Höhe) nur über `amendPlace` speichern, nie die ganze Liste aus dem Arbeitsspeicher: Ist die App doppelt offen, gingen sonst Favoriten verloren (29.12.2026).
 - Tagesansicht: Vergangene Stunden sind eingeklappt, damit die Liste trotz Kurve bei „jetzt“ beginnt. Offene Stunden merkt sich
   `openHours`, weil die Ansicht jede Minute neu gezeichnet wird. Beim Wischen in der Kurve nur Linie und Werte tauschen (`pickHour`).
@@ -153,7 +158,7 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Standort auf Umgebungskarte, Radar und Windkarte (Radar: Rückmeldung vom 31.12.2026, Windkarte: Wunsch vom 01.01.2027; `findMe`, `locate`, `placeMarks` in `js/map.js`): blaue Marke „Du“, getrennt vom gewählten Ort (rot, mit Namen). Ungefragt nur, wenn der Zugriff schon erlaubt ist, und nie gespeichert.
   Liegt er außerhalb des Radarausschnitts (100 km um den Ort), sagt das Radar das und bietet an, zum eigenen Standort zu wechseln.
   Vollbild ist eine eigene Adresse, damit die Zurück-Geste es schließt; die Vollbildfunktion des Browsers gibt es auf dem iPhone nur für Videos.
-- Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht im Offline-Speicher.
+- Ortsliste der Umgebung: `data/towns/` (GeoNames, CC BY 4.0, deutsche Namen von Natural Earth), eine Datei je 5°-Feld (grob mit Vorsilbe `g` ab 300 km, sonst bis 1 MB) und je Land, erzeugt mit `tools/build-towns.mjs`. Nicht vorab im Offline-Speicher.
   Mit einer echten Antwort geprüft am 31.12.2026 (Ulladulla, 150 km, 21 Orte).
 - Warnungen im Ausland (Frage vom 31.12.2026, noch nicht in der App): `https://alerts.kde.org/alert/area?min_lat=..&max_lat=..&min_lon=..&max_lon=..` liefert Kennungen, `/alert/KENNUNG` die amtliche Warnung
   (CAP-XML mit Polygonen), ohne Schlüssel, rund 150 Länder, für Australien die Originale des BOM. Kein CORS (geprüft am 31.12.2026), daher `cloudflare/warnungen.js` als Zwischenstation (Cloudflare Worker, richtet

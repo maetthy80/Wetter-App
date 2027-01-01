@@ -9,12 +9,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 exports.serve = () => new Promise((ok) => {
   const api = {}; // api.patch(pfad, text) ändert Dateien beim Ausliefern, etwa für eine neue Fassung
   const server = http.createServer((req, res) => {
+    if (api.hang) return;
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = path.join(ROOT, p.replace(/^\/Wetter-App\//, '/').replace(/\/$/, '/index.html'));
     if (!p.startsWith('/Wetter-App/') || !file.startsWith(ROOT) || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
     if (api.patch && file.endsWith('.js')) res.end(api.patch(p, fs.readFileSync(file, 'utf8'))); else fs.createReadStream(file).pipe(res);
-  }).listen(0, '127.0.0.1', () => ok(Object.assign(api, { url: `http://localhost:${server.address().port}/Wetter-App/`, close: () => server.close() })));
+  }).listen(0, '127.0.0.1', () => ok(Object.assign(api, { url: `http://localhost:${server.address().port}/Wetter-App/`, close: () => { server.closeAllConnections(); server.close(); } })));
 });
 
 /** Nachgestellte DWD-Vorhersage (Bright Sky /weather): überall 21 Grad, damit sie von Open-Meteo unterscheidbar ist. */

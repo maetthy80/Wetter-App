@@ -6,7 +6,20 @@ export function read(key, fallback = null) {
   try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? fallback; } catch { return fallback; }
 }
 export function write(key, value) {
-  try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; } catch { return false; }
+  const text = JSON.stringify(value);
+  for (;;) {
+    try { localStorage.setItem(PREFIX + key, text); return true; } catch (e) { if (e.name !== 'QuotaExceededError' || !dropOldest(key)) return false; }
+  }
+}
+/** Speicher voll (rund 200 KB je Ort in Deutschland, iPhones erlauben wenige MB): Die ältesten Wetterdaten weichen, nie Orte oder Einstellungen */
+function dropOldest(except) {
+  let oldest = null;
+  for (const k of storedKeys()) {
+    const m = k !== except && /^\{"key":"[^"]*","at":([\d.]+)/.exec(localStorage.getItem(PREFIX + k)?.slice(0, 300) ?? ''); // so speichert Service
+    if (m && (!oldest || Number(m[1]) < oldest.at)) oldest = { k, at: Number(m[1]) };
+  }
+  if (oldest) drop(oldest.k);
+  return Boolean(oldest);
 }
 export function drop(key) { try { localStorage.removeItem(PREFIX + key); } catch { /* egal */ } }
 export function storedKeys() {
@@ -77,6 +90,11 @@ export class Service {
     await this.restore(place);
     const entry = this.entries.get(key);
     if (!known && entry.data) this.onChange(place); // gespeicherten Stand sofort zeigen
+    if (this.keepOnlyLatest) { // Radar und Karten brauchen mehrere MB: nur die drei zuletzt benutzten Orte im Arbeitsspeicher halten
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+      for (const old of [...this.entries.keys()].slice(0, -3)) this.entries.delete(old);
+    }
     const now = nowSec();
     if (entry.loading && now - entry.since < STUCK && now >= entry.since) return;
     if (!force) {

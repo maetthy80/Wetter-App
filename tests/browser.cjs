@@ -965,6 +965,46 @@ const tests = {
     } finally { server.close(); }
   },
 
+  async 'Voller Speicher: alte Wetterdaten weichen, neue Orte bleiben gespeichert'(b, url) {
+    const p = await open(b, url); await p.waitForSelector('.days');
+    await p.evaluate(() => { let i = 0; for (const n of [200000, 2000, 10]) try { for (;;) { i++; localStorage.setItem(`wetter-app:dwd:x${i}`, JSON.stringify({ key: `x${i}`, at: i, json: 'a'.repeat(n) })); } } catch { /* voll */ } });
+    await p.route('https://geocoding-api.open-meteo.com/v1/search**', (r) => r.fulfill({ headers: ALLOW, json: { results: [{ id: 7, name: 'Testort', latitude: 50, longitude: 8, country: 'Deutschland', admin1: 'Hessen', timezone: 'Europe/Berlin', elevation: 100 }] } }));
+    await p.click('[data-nav=places]'); await p.fill('#q', 'Testort'); await p.locator('[data-act=add]').first().click(); await p.waitForSelector('.days');
+    assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['wetter-app:places']).map((x) => x.name)), ['Kassel', 'Testort']);
+    await p.click('[data-nav=places]'); assert.equal(await p.text('#storage-msg'), ''); await p.done();
+  },
+
+  async 'Eigener Standort: Hängt der Warndienst, kommt das Wetter trotzdem bald'(b, url) {
+    const abroad = { status: 404, json: { detail: 'Given position is not covered' } };
+    const start = async (lat, lon, limit, late) => {
+      const p = await open(b, url, { place: { id: 'gps', name: 'Mein Standort', region: '', lat, lon, elev: 20, at: NOW / 1000 }, mocks: { alerts: () => abroad } }); await p.waitForSelector('.now');
+      await p.route('https://api.brightsky.dev/alerts**', async (r) => { if (late) { await new Promise((done) => { setTimeout(done, 5500); }); await r.fulfill({ headers: ALLOW, ...abroad }).catch(() => {}); } });
+      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (!/:(places|active)$/.test(k)) localStorage.removeItem(k); });
+      await p.reload(); await p.waitForSelector('.now .temp', { timeout: limit }); await p.sees('#view-home', 'Warnungen werden geprüft');
+      if (late) await p.sees('.now .stand', 'Open-Meteo'); // doch nicht in Deutschland: die passende Quelle folgt von selbst
+      await p.done();
+    };
+    await Promise.all([start(-35.36, 150.47, 3500), start(51.31, 9.48, 8000), start(48.6, 7.75, 8000, true)]); // fern von Deutschland ohne, sonst höchstens 4 Sekunden Warten
+  },
+
+  async 'Ungültiger Tag in der Adresse führt nicht zum Absturz'(b, url) {
+    const p = await open(b, url, { hash: '#/tag/2026-99-99' }); await p.waitForSelector('#view-home .days');
+    for (const [hash, sel] of [['sonne/2026-02-30', '#view-sky'], ['strand/0000-00-00', '#view-beach'], ['gezeiten/quatsch', '#view-tide'], ['ski/2026-13-01', '#view-ski']]) { await p.evaluate((h) => { location.hash = `#/${h}`; }, hash); await p.waitForSelector(`${sel}:not([hidden])`); }
+    await p.done();
+  },
+
+  async 'Schlechtes Netz: Die App startet sofort aus dem Speicher'(b) {
+    const server = await H.serve();
+    try {
+      const p = await open(b, server.url, { context: { serviceWorkers: 'allow' } }); await p.waitForSelector('.days');
+      await p.waitForFunction(() => navigator.serviceWorker.controller); await p.evaluate(async () => (await fetch('./data/beaches-au.json')).text()); await p.waitForTimeout(300);
+      server.hang = true; // der Server nimmt an, antwortet aber nie
+      const t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('.days', { timeout: 5000 });
+      assert.ok(Date.now() - t < 5000); assert.ok(await p.evaluate(async () => (await fetch('./data/beaches-au.json')).ok), 'einmal geladene Daten bleiben');
+      await p.done();
+    } finally { server.close(); }
+  },
+
   async 'App startet ohne Netz aus dem Speicher'(b, url) {
     const p = await open(b, url, { context: { serviceWorkers: 'allow' } });
     await p.waitForSelector('.days');

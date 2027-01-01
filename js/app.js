@@ -31,7 +31,7 @@ import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './aroun
 import { AroundView } from './around-view.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 50;
+const VERSION = 51;
 const VERSION_DATE = '02.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -262,18 +262,18 @@ function renderBeach(p, day) {
     const sky = shown(p).e;
     const weather = sky?.data;
     const ids = sourcesFor(station.c);
-    const fresh = (pick) => (id) => { // undefined = gibt es hier nicht, 'wait' = lädt, null = unbekannt
+    const fresh = (id, pick) => { // undefined = gibt es hier nicht, 'wait' = lädt, null = unbekannt
       if (!ids.includes(id) || !isToday) return undefined;
       const x = beachSources[id].get(p);
       if (x?.data && !x.error && !Object.keys(x.data).length) return undefined;
       return pick(x?.data) ?? (!x || (x.loading && !x.data) ? 'wait' : null);
     };
-    const failed = [[sea, 'sea', 'Wellen und Wassertemperatur', 'konnten'], ...ids.map((id) => [beachSources[id], id, BEACH_SOURCES[id].label, 'konnten'])].filter(([s]) => s.get(p)?.error);
+    const failed = [[sea, 'sea', 'Wellen und Wassertemperatur'], ...ids.map((id) => [beachSources[id], id, BEACH_SOURCES[id].label])].filter(([s]) => s.get(p)?.error);
     const problems = failed.map(([s, what, label]) => { const x = s.get(p); return `<div class="notice bad" role="alert"><strong>Nicht erreichbar: ${label}.</strong> ${esc(x.error.message)}. ${
       x.data ? `Du siehst Daten von ${dateTime(x.at, tz, now)} Uhr (${age(x.at, now)}).` : ''}<br>${retryBtn(what)}</div>`; }).join('');
     const t = tideOf(p, now);
     body = `${head}${sky?.data || sky?.error ? forecastNotice(p, now) : ''}${problems}${!e || (e.loading && !e.data) ? '<p class="card sea is-loading">Wellen werden geladen …</p>' : optional(() => beachHtml({ hours: e.data ?? [], weather: weather?.hours, key, tz, now: isToday ? now : null,
-      link: station.c === 'AU' ? beachLink(p, beaches) : null, buoy: fresh((d) => freshBuoy(d, now))('buoy'), gauge: fresh((d) => freshGauge(d, now, seaNow(e.data, now)?.temp))('gauge'), beach: fresh((d) => freshBeach(d, now, tz))('noaa'), credits: ids.map((id) => BEACH_SOURCES[id].credit) }))}${
+      link: station.c === 'AU' ? beachLink(p, beaches) : null, buoy: fresh('buoy', (d) => freshBuoy(d, now)), gauge: fresh('gauge', (d) => freshGauge(d, now, seaNow(e.data, now)?.temp)), beach: fresh('noaa', (d) => freshBeach(d, now, tz)), credits: ids.map((id) => BEACH_SOURCES[id].credit) }))}${
       t?.events ? `<a class="card link-row" href="#/gezeiten/${key}">${tideText(t.events, key, tz)}<span class="chev" aria-hidden="true">›</span></a>` : ''}<a class="card link-row" href="#/tag/${key}">Wetter Stunde für Stunde<span class="chev" aria-hidden="true">›</span></a>${
       optional(() => beachDays({ hours: e?.data ?? [], weatherDays: weather ? buildDays(weather, now) : null, tz, key, days }))}`;
   }
@@ -290,7 +290,7 @@ const avalancheOf = (p) => (statesOf(p.ski?.regions).length ? avalanche.get(p) :
 function loadAreas() {
   if (skiAreas) return;
   skiAreas = { list: null };
-  fetch('./data/ski-at.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((list) => { skiAreas = { list }; }, () => { skiAreas = { list: [] }; setTimeout(() => { skiAreas = null; }, 5000); })
+  getJson('./data/ski-at.json').then((list) => { skiAreas = { list }; }, () => { skiAreas = { list: [] }; setTimeout(() => { skiAreas = null; }, 5000); })
     .then(() => { if (route().view === 'ski') render(); });
 }
 function setSki(p, value) {
@@ -406,8 +406,12 @@ function isDown(e) { return Boolean(e?.error) && (!e.data || nowSec() - e.at > 3
 
 /** Der Reihe nach laden, bis eine Quelle etwas liefert. So bleibt es im Normalfall bei einem Abruf */
 async function loadAuto(p, force = false) {
-  if (p.id === 'gps') await alerts.load(p, force); // sagt, ob der Standort in Deutschland liegt
-  for (const k of autoOrder(p)) {
+  // Der Warndienst sagt, ob der eigene Standort in Deutschland liegt. Fernab ist das klar, und hängt er, geht es nach 4 Sekunden ohne ihn weiter
+  const asked = p.id === 'gps' && windArea(p) === GERMANY && alerts.load(p, force);
+  if (asked) await Promise.race([asked, new Promise((done) => { setTimeout(done, 4000); })]);
+  const order = autoOrder(p);
+  asked?.then?.(() => { if (autoOrder(p)[0] !== order[0] && placeKey(active() ?? {}) === placeKey(p)) loadAuto(p); }); // Antwort kam später und ändert die erste Wahl
+  for (const k of order) {
     await SOURCES_LIST[k].service.load(p, force);
     if (!isDown(entryOf(p, k))) break;
   }
@@ -471,19 +475,19 @@ function sourceHtml(view, p) {
 }
 
 // ---------- Navigation über die Adresse (#/…), damit die Zurück-Geste funktioniert ----------
+/** Tag in der Adresse, undefined wenn er fehlt oder es ihn nicht gibt */
+function dayIn(path, hash) {
+  const key = new RegExp(`^#/${path}/(\\d{4}-\\d{2}-\\d{2})$`).exec(hash)?.[1];
+  return key && addDays(key, 0) === key ? key : undefined;
+}
 function route() {
   const h = location.hash;
-  const day = /^#\/tag\/(\d{4}-\d{2}-\d{2})$/.exec(h);
+  const day = dayIn('tag', h);
   if (h === '#/orte' || !active()) return { view: 'places' };
-  if (day) return { view: 'day', day: day[1] };
-  const sky = /^#\/sonne(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
-  if (sky) return { view: 'sky', day: sky[1] };
-  const tide = /^#\/gezeiten(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
-  if (tide) return { view: 'tide', day: tide[1] };
-  const beach = /^#\/strand(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
-  if (beach) return { view: 'beach', day: beach[1] };
-  const s = /^#\/ski(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(h);
-  if (s) return { view: 'ski', day: s[1] };
+  if (day) return { view: 'day', day };
+  for (const [path, view] of [['sonne', 'sky'], ['gezeiten', 'tide'], ['strand', 'beach'], ['ski', 'ski']]) {
+    if (h === `#/${path}` || h.startsWith(`#/${path}/`)) return { view, day: dayIn(path, h) };
+  }
   if (h === '#/radar') return { view: 'radar' };
   if (h === '#/wind') return { view: 'wind' };
   if (h === '#/umgebung' || h === '#/umgebung/karte') return { view: 'around', full: h.endsWith('karte') };
@@ -665,7 +669,7 @@ function renderSky(p, day) {
   const tz = tzOf(p);
   const today = dayKey(now, tz);
   let key = today;
-  try { if (day && addDays(day, 0) === day && day > today) key = day; } catch { /* ungültiges Datum: heute */ }
+  if (day > today) key = day;
   const nav = (to, dir, label) => (to < today ? '<span class="round" aria-hidden="true"></span>' : `<a class="round" href="#/sonne/${to}" data-act="day" aria-label="${label}: ${dayDateLong(to)}">${dir}</a>`);
   const rel = dayName(key, today, true);
   setHtml($('view-sky'), `<div class="day-head">${nav(addDays(key, -1), '‹', 'Vorheriger Tag')}

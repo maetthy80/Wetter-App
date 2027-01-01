@@ -265,7 +265,7 @@ export class WindView {
     const now = nowSec();
     let html = '';
     if (e?.error) {
-      html = `<p class="notice bad"><strong>Windkarte nicht verfügbar.</strong> ${e.error.message}. ${
+      html = `<p class="notice bad"><strong>Windkarte nicht verfügbar.</strong> ${esc(e.error.message)}. ${
         this.frames.length ? `Du siehst den letzten Stand (${age(e.at, now)}).` : 'Es gibt keine brauchbaren älteren Daten.'} ${RETRY}</p>`;
     } else if (!e?.data) html = '<p class="notice">Wind wird geladen …</p>';
     else if (now - e.at > 3 * 3600) html = `<p class="notice bad">Windkarte ist alt: geladen ${age(e.at, now)}. ${e.loading ? 'Wird aktualisiert …' : RETRY}</p>`;

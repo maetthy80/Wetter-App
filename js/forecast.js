@@ -154,5 +154,5 @@ export const hourAt = (fc, now) => fc.hours.find((h) => h.t <= now && now < h.t 
 export function currentWeather(fc, now) {
   if (fc.current && now - fc.current.t < 3600) return { ...fc.current, fromForecast: false };
   const h = hourAt(fc, now) ?? (fc.hours[0]?.t > now && fc.hours[0].t - now < 3600 ? fc.hours[0] : null); // manche Dienste beginnen erst mit der nächsten Stunde
-  return h ? { ...h, humidity: null, fromForecast: true } : null;
+  return h ? { ...h, humidity: h.humidity ?? null, fromForecast: true } : null;
 }
