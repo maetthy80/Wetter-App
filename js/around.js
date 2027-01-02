@@ -75,6 +75,13 @@ export async function pickTowns(place, scope, load) {
   return { cc: own.cc ?? null, towns: spread(list.filter((t) => distanceKm(own, t) >= gap), max + 1, [own]) };
 }
 
+/** Name für den eigenen Standort: der nächste Ort der Liste, ab 3 km mit "bei" davor, über 50 km null */
+export async function nearestTown(place, load) {
+  const list = (await Promise.all(townTiles(place, 15).map(load))).flat().map(toTown);
+  const near = list.reduce((a, t) => { const km = distanceKm(place, t); return !a || km < a.km ? { km, name: t.name } : a; }, null);
+  return !near || near.km > 50 ? null : near.km <= 3 ? near.name : `bei ${near.name}`;
+}
+
 export function aroundUrl(towns) {
   return `https://api.open-meteo.com/v1/forecast?${new URLSearchParams({
     latitude: towns.map((t) => t.lat.toFixed(3)).join(), longitude: towns.map((t) => t.lon.toFixed(3)).join(),

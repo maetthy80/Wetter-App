@@ -987,6 +987,28 @@ const tests = {
     await Promise.all([start(-35.36, 150.47, 3500), start(51.31, 9.48, 8000), start(48.6, 7.75, 8000, true)]); // fern von Deutschland ohne, sonst höchstens 4 Sekunden Warten
   },
 
+  async 'Orte teilen: Link erzeugen, woanders übernehmen, auch über das Suchfeld'(b, url) {
+    const names = (p) => p.evaluate(() => JSON.parse(localStorage['wetter-app:places'] ?? '[]').map((x) => x.name));
+    const p = await open(b, url); await p.waitForSelector('.days');
+    await p.evaluate(() => { const l = JSON.parse(localStorage['wetter-app:places']); l.push({ id: 'g5', name: 'Bad <b>Ort', region: 'Tirol, Österreich', lat: 47, lon: 11 }, { id: 'gps', name: 'Geheim', region: '', lat: 50, lon: 8, at: 9e9 }); localStorage['wetter-app:places'] = JSON.stringify(l); navigator.share = async (x) => { window.shared = x.url; }; });
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.click('[data-nav=places]'); await p.click('[data-act=share]');
+    const link = await p.evaluate(() => window.shared); assert.ok(link.startsWith(`${url}#/orte/`)); await p.done();
+    // Neues Gerät ohne Orte: erst fragen, dann speichern
+    const q = await open(b, link, { place: null }); await q.sees('.shared', '2 Orte übernehmen?'); await q.sees('.shared', 'Kassel, Bad <b>Ort'); assert.deepEqual(await names(q), []);
+    await q.click('[data-act=shared-add]'); await q.sees('#saved', 'Bad <b>Ort'); assert.deepEqual(await names(q), ['Kassel', 'Bad <b>Ort']); assert.equal(await q.evaluate(() => location.hash), '#/orte');
+    await q.fill('#q', link); await q.sees('#shared', 'schon gespeichert'); assert.equal(await q.inputValue('#q'), ''); await q.click('[data-act=shared-off]');
+    await q.fill('#q', link.slice(0, -7)); await q.sees('#shared', 'Der Link ist unvollständig'); await q.done();
+    // Vorhandene Orte bleiben, wie sie sind
+    const r = await open(b, url, { hash: '#/orte' }); await r.fill('#q', `Hier: ${link}`); await r.sees('.shared', '1 Ort übernehmen?'); await r.click('[data-act=shared-add]'); await r.sees('#saved', 'Bad <b>Ort'); assert.deepEqual(await names(r), ['Kassel', 'Bad <b>Ort']); await r.done();
+  },
+
+  async 'Eigener Standort im Ausland heißt nach dem nächsten Ort'(b, url) {
+    const abroad = { status: 404, json: { detail: 'Given position is not covered' } };
+    const p = await open(b, url, { place: { id: 'gps', name: 'Mein Standort', region: '', lat: -35.36, lon: 150.47, elev: 20, at: NOW / 1000 }, mocks: { alerts: () => abroad } });
+    await p.sees('#top', 'Ulladulla'); await p.click('[data-nav=places]'); await p.sees('#saved', 'Mein Standort, bestimmt'); await p.done();
+    const near = await open(b, url, { place: { id: 'gps', name: 'Mein Standort', region: '', lat: 48.2, lon: 16.37, elev: 20, at: NOW / 1000 }, mocks: { alerts: () => abroad } }); await near.sees('#top', 'Wien'); await near.done();
+  },
+
   async 'Ungültiger Tag in der Adresse führt nicht zum Absturz'(b, url) {
     const p = await open(b, url, { hash: '#/tag/2026-99-99' }); await p.waitForSelector('#view-home .days');
     for (const [hash, sel] of [['sonne/2026-02-30', '#view-sky'], ['strand/0000-00-00', '#view-beach'], ['gezeiten/quatsch', '#view-tide'], ['ski/2026-13-01', '#view-ski']]) { await p.evaluate((h) => { location.hash = `#/${h}`; }, hash); await p.waitForSelector(`${sel}:not([hidden])`); }

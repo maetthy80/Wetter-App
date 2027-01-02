@@ -27,11 +27,12 @@ import { avalancheHtml, skiAreasHtml, skiBackupHtml, skiDayHtml, skiForm, skiHom
 import { gustLevel, icon, uvText, weatherText, windArrow, windFrom } from './weather.js';
 import { GERMANY, parseWind, windArea, windUrl } from './wind-data.js';
 import { WindView } from './wind-view.js';
-import { SCOPES, aroundUrl, parseAround, pickTowns, shrinkAround } from './around.js';
+import { SCOPES, aroundUrl, nearestTown, parseAround, pickTowns, shrinkAround } from './around.js';
 import { AroundView } from './around-view.js';
+import { LINK, decodePlaces, encodePlaces } from './share.js';
 
 /** Fassung der App, steht unten auf der Startseite. Immer zusammen mit CACHE in sw.js erhöhen */
-const VERSION = 51;
+const VERSION = 52;
 const VERSION_DATE = '02.01.2027';
 
 const $ = (id) => document.getElementById(id);
@@ -88,8 +89,22 @@ const onChange = (place) => {
   // Für GPS-Orte kennt nur der Warndienst den Namen der Gemeinde
   const cell = p.id === 'gps' && alerts.get(p)?.data?.cell;
   if (cell && p.name !== cell) amendPlace(p, { name: cell });
+  nameGps(p);
   render();
 };
+/** Im Ausland heißt der eigene Standort nach dem nächsten Ort aus data/towns/, ohne Abfrage bei einem Dienst */
+const ME = 'Mein Standort';
+let named = { key: '', at: 0 };
+async function nameGps(p) {
+  const key = placeKey(p);
+  if (p.id !== 'gps' || p.name !== ME || inGermany(p) || (named.key === key && nowSec() - named.at < 120)) return;
+  named = { key, at: nowSec() };
+  const name = await nearestTown(p, (f) => getJson(`./data/towns/${f}.json`)).catch(() => null);
+  const now = active(); // kann inzwischen ein anderer sein
+  if (!name || now?.id !== 'gps' || placeKey(now) !== key || now.name !== ME) return;
+  amendPlace(now, { name });
+  render();
+}
 const forecast = new Service({ name: 'forecast', url: (p) => forecastUrl(p), parse: parseForecast, maxAge: 20 * 60, onChange });
 const models = Object.fromEntries(Object.entries(MODELS).map(([k, id]) => [k, new Service({ name: `model-${k}`, url: (p) => forecastUrl(p, id), parse: parseForecast, maxAge: 60 * 60, onChange })]));
 const accuracy = new Service({ name: 'accuracy', url: accuracyUrl, parse: parseAccuracy, maxAge: 3 * 3600, onChange }); // Vergleich der Modelle
@@ -362,6 +377,7 @@ function refresh(force = false) {
   if (source !== 'auto') SOURCES_LIST[source].service.load(p, force).then(() => showStation(p));
   else loadAuto(p, force);
   alerts.load(p, force);
+  nameGps(p);
   loadTides(p).then((changed) => { if (changed) onChange(p); loadSea(p, force); });
   if (['home', 'day'].includes(route().view)) accuracy.load(p); // nur Zusatz: nie erzwungen, das schont das Abfragelimit
   if (route().view === 'radar') radar.load(p, force); // Karten nur laden, wenn sie zu sehen sind
@@ -483,7 +499,7 @@ function dayIn(path, hash) {
 function route() {
   const h = location.hash;
   const day = dayIn('tag', h);
-  if (h === '#/orte' || !active()) return { view: 'places' };
+  if (h === '#/orte' || h.startsWith('#/orte/') || !active()) return { view: 'places', shared: h.startsWith('#/orte/') ? LINK.exec(h)?.[1] ?? '' : undefined };
   if (day) return { view: 'day', day };
   for (const [path, view] of [['sonne', 'sky'], ['gezeiten', 'tide'], ['strand', 'beach'], ['ski', 'ski']]) {
     if (h === `#/${path}` || h.startsWith(`#/${path}/`)) return { view, day: dayIn(path, h) };
@@ -515,7 +531,7 @@ function onRoute() {
   if (lastRoute?.view === 'home') homeScroll = lastScroll;
   picking = 0;
   const r = route();
-  const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day;
+  const changed = r.view !== lastRoute?.view || r.day !== lastRoute?.day || r.shared !== lastRoute?.shared;
   if (r.view !== 'radar') radarView?.stop();
   if (r.view !== 'wind') windView?.leave();
   if (r.view === 'radar' && r.view !== lastRoute?.view) radarView?.latest();
@@ -833,20 +849,24 @@ let gpsMessage = '';
 function renderPlaces() {
   const root = $('view-places');
   if (!root.firstElementChild) {
-    root.innerHTML = `<div id="welcome"></div>
+    root.innerHTML = `<div id="shared"></div><div id="welcome"></div>
       <form id="search" role="search"><label for="q">Ort oder Postleitzahl suchen</label>
         <input id="q" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="z. B. Freiburg oder Eden Australien"></form>
       <div id="results" aria-live="polite"></div>
       <button type="button" class="btn" data-act="gps" id="gps">◎ Meinen Standort verwenden</button>
-      <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div>${sourcesHtml()}`;
+      <div id="gps-msg" role="status"></div><div id="storage-msg"></div><div id="saved"></div><div id="share"></div>${sourcesHtml()}`;
     $('q').addEventListener('input', () => {
       search.text = $('q').value;
       clearTimeout(search.timer);
+      const link = LINK.exec(search.text); // auf dem iPhone öffnet sich ein Link nie in der App auf dem Home-Bildschirm, deshalb lässt er sich hier einfügen
+      if (link) { $('q').value = search.text = ''; $('q').blur(); go(`#/orte/${link[1]}`); return; }
       search.timer = setTimeout(runSearch, 350);
     });
     $('search').addEventListener('submit', (ev) => { ev.preventDefault(); clearTimeout(search.timer); runSearch(); });
   }
-  setHtml($('welcome'), places.length ? '' : '<p class="hello"><strong>Willkommen!</strong> Suche deinen Ort oder nutze deinen Standort. Gespeichert wird nur auf diesem Gerät.</p>');
+  setHtml($('shared'), sharedHtml());
+  setHtml($('share'), places.some((p) => p.id !== 'gps') ? '<button type="button" class="link share" data-act="share">Orte teilen oder sichern</button>' : '');
+  setHtml($('welcome'), places.length || route().shared !== undefined ? '' : '<p class="hello"><strong>Willkommen!</strong> Suche deinen Ort oder nutze deinen Standort. Gespeichert wird nur auf diesem Gerät.</p>');
   $('gps').disabled = gpsBusy;
   setHtml($('gps-msg'), gpsBusy ? '<p class="notice">Standort wird ermittelt …</p>' : gpsMessage ? `<p class="notice bad">${esc(gpsMessage)}</p>` : '');
   setHtml($('results'), search.message ? `<p class="notice">${esc(search.message)}</p>` : search.results ? `<ul class="card list">${search.results.map((r, i) =>
@@ -855,6 +875,42 @@ function renderPlaces() {
     ? '<p class="notice bad"><strong>Orte werden nicht gespeichert.</strong> Der Browser blockiert den Speicher. Bitte privaten Modus beenden und in den Browser-Einstellungen Cookies bzw. Websitedaten erlauben.</p>'
     : iosBrowser ? '<p class="notice">Tipp: Lege die App zuerst auf den Home-Bildschirm und speichere deine Orte dort. Orte aus dem Browser werden meist nicht übernommen, und Safari kann sie nach längerer Pause löschen.</p>' : '');
   setHtml($('saved'), savedHtml());
+}
+
+/** Orte aus einem Link: erst zeigen, gespeichert wird nur auf Antippen */
+function sharedHtml() {
+  const { shared } = route();
+  if (shared === undefined) return '';
+  const all = decodePlaces(shared);
+  const close = (text) => `<button type="button" class="link" data-act="shared-off">${text}</button>`;
+  if (!all) return `<div class="notice bad" role="alert"><strong>Der Link ist unvollständig.</strong> Bitte noch einmal schicken lassen.<br>${close('Schließen')}</div>`;
+  const fresh = newPlaces(all);
+  if (!fresh.length) return `<div class="notice">Alle Orte aus dem Link sind schon gespeichert.<br>${close('Schließen')}</div>`;
+  const count = fresh.length === 1 ? '1 Ort' : `${fresh.length} Orte`;
+  return `<section class="card shared" aria-label="Orte aus dem Link"><h2>${count} übernehmen?</h2><p>${fresh.map((p) => esc(p.name)).join(', ')}</p>
+    <button type="button" class="btn" data-act="shared-add">${count} speichern</button>${close('Nicht übernehmen')}${
+    iosBrowser ? '<p class="stand">Für die App auf dem Home-Bildschirm: <button type="button" class="link" data-act="shared-copy">Link kopieren</button> und dort ins Suchfeld einfügen.</p>' : ''}</section>`;
+}
+const newPlaces = (list) => list.filter((x) => !places.some((p) => p.id === x.id));
+
+function addShared() {
+  loadPlaces(); // die App kann doppelt offen sein
+  const fresh = newPlaces(decodePlaces(route().shared ?? '') ?? []);
+  places.push(...fresh);
+  activeId ??= places[0]?.id ?? null;
+  placeFilter = {}; write('place-filter', placeFilter); // sonst könnten neue Orte verborgen sein
+  savePlaces();
+  if (!storageBroken) { navigator.storage?.persist?.().catch(() => {}); toast(fresh.length === 1 ? '1 Ort gespeichert.' : `${fresh.length} Orte gespeichert.`); }
+  go('#/orte', true);
+}
+
+async function copyLink(url) {
+  try { await navigator.clipboard.writeText(url); toast('Link kopiert.'); } catch { prompt('Link zum Kopieren:', url); }
+}
+async function sharePlaces() {
+  const url = `${location.href.split('#')[0]}#/orte/${encodePlaces(places)}`;
+  if (!navigator.share) return copyLink(url);
+  try { await navigator.share({ title: 'Orte für die Wetter-App', url }); } catch (e) { if (e.name !== 'AbortError') await copyLink(url); }
 }
 
 /** Vorauswahl der gespeicherten Orte: { country, state } oder leer für alle */
@@ -968,7 +1024,7 @@ const rough = ({ latitude, longitude }) => ({ lat: Number(latitude.toFixed(3)), 
 function setGps({ lat, lon }) {
   const old = places.find((p) => p.id === 'gps');
   const moved = !old || Math.abs(old.lat - lat) > 0.005 || Math.abs(old.lon - lon) > 0.005;
-  selectPlace(moved ? { id: 'gps', name: 'Mein Standort', region: '', lat, lon, at: nowSec() } : { ...old, at: nowSec() });
+  selectPlace(moved ? { id: 'gps', name: ME, region: '', lat, lon, at: nowSec() } : { ...old, at: nowSec() });
 }
 
 /** Beim Öffnen und Zurückkehren den Standort still nachführen; bei Fehler bleibt der letzte Standort sichtbar. */
@@ -1007,6 +1063,10 @@ document.addEventListener('click', (ev) => {
   }
   if (act === 'past') { showPast = !showPast; render(); document.querySelector('[data-act=past]')?.focus({ preventScroll: true }); }
   if (act === 'gps') useGps();
+  if (act === 'share') sharePlaces();
+  if (act === 'shared-add') addShared();
+  if (act === 'shared-off') go('#/orte', true);
+  if (act === 'shared-copy') copyLink(location.href);
   if (act === 'add') {
     const place = search.results[Number(el.dataset.i)];
     addPlace(place);

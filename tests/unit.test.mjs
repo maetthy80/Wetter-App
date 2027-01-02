@@ -12,7 +12,8 @@ import { moonDay, moonLight, moonPhase, nextPhase, sunDay, sunPosition } from '.
 import { GERMANY, blend, gridPoint, labelSpots, neighbours, parseWind, windArea, windColor, windGrid, windPainter, windUrl } from '../js/wind-data.js';
 import { dayLevel, fetchAvalanche, withAvalanche } from '../js/avalanche.js';
 import { metHours, parseBackup, pickMountain, windChill } from '../js/ski-backup.js';
-import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
+import { SCOPES, answer, aroundUrl, distanceKm, levelOf, lonNear, nearestTown, parseAround, pickTowns, ranking, score, shrinkAround, spread, wayTo } from '../js/around.js';
+import { LINK, decodePlaces, encodePlaces } from '../js/share.js';
 import { beachLink } from '../js/beachsafe.js';
 import { parseSea, seaDay, seaNow, seaUrl } from '../js/sea.js';
 import { beachHtml } from '../js/beach-view.js';
@@ -840,4 +841,23 @@ test('Strandquellen: nächste Boje, Pegel und US-Strände, nie geraten', () => {
   assert.deepEqual(parseNoaa({ features: [] }), {}); for (const f of [parseBuoys, parseGauge, parseNoaa]) assert.throws(() => f({ error: 1 }, hyams));
   assert.deepEqual([sourcesFor('AU'), sourcesFor('DE'), sourcesFor('US'), sourcesFor('FR')], [['buoy'], ['gauge'], ['noaa'], []]);
   const csp = readFileSync(new URL('../index.html', import.meta.url), 'utf8'); for (const s of Object.values(BEACH_SOURCES)) assert.ok(csp.includes(new URL(s.url({ lat: 54.9, lon: 8.3 }, now)).origin), s.label);
+});
+
+test('Orte als Link: hin und zurück gleich, ohne eigenen Standort, Fremdes wird geprüft', () => {
+  const kassel = { id: 'g1', name: 'Kassel', region: 'Hessen, Deutschland', lat: 51.31, lon: 9.48, tz: 'Europe/Berlin', elev: 170, country: 'Deutschland', state: 'Hessen' };
+  const ski = { id: 'g2', name: 'Sölden 🎿', region: 'Tirol, Österreich', lat: 46.97, lon: 11.01, ski: { name: 'Sölden', valley: 1350, peak: 3340, lat: 46.96, lon: 11, regions: ['07-22'] } };
+  const code = encodePlaces([{ id: 'gps', name: 'Geheim', lat: 1, lon: 2, region: '' }, kassel, ski]);
+  assert.match(code, /^[\w-]+$/); assert.equal(LINK.exec(`Schau mal: https://x.y/#/orte/${code} Gruß`)[1], code);
+  assert.deepEqual(decodePlaces(code), [kassel, ski]);
+  for (const bad of ['', 'x', code.slice(0, -9), encodePlaces([])]) assert.equal(decodePlaces(bad), null);
+  const raw = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  assert.equal(decodePlaces(raw([['gps', 'A', 1, 2], ['"><b>', 'A', 1, 2], ['g1', '', 1, 2], ['g2', 'A', 91, 2], ['g3', 'A', '1', 2], null].filter(Boolean))), null);
+  assert.deepEqual(decodePlaces(raw([['g1', 'A', 1, 2, 'Mars/Nord', 'hoch', 5, {}, 7, { valley: 'x', peak: 2 }], ['g1', 'doppelt', 1, 2]])), [{ id: 'g1', name: 'A', lat: 1, lon: 2, region: '' }]);
+});
+
+test('Ortsname für den eigenen Standort im Ausland', async () => {
+  const load = async (f) => JSON.parse(readFileSync(new URL(`../data/towns/${f}.json`, import.meta.url), 'utf8'));
+  const at = (lat, lon) => nearestTown({ lat, lon }, load);
+  assert.equal(await at(-35.36, 150.47), 'Ulladulla'); assert.equal(await at(-34.78, 150.75), 'bei Berry');
+  assert.equal(await at(-25.3, 133), null); assert.equal(await at(-45, -120), null); // Wüste und Ozean
 });

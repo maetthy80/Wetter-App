@@ -109,6 +109,9 @@ Der Nutzer ist kein Entwickler: Erklärungen auf Deutsch, kurz und Schritt für 
 - Speicher des Browsers (Prüfung vom 02.01.2027): Ein Ort in Deutschland belegt rund 200 KB (allein die DWD-Antwort 100 KB), iPhones erlauben nur wenige MB. Ist er voll, wirft `write` die ältesten Wetterdaten weg, vorher ließen sich dann keine Orte mehr speichern.
 - „Mein Standort“ und „Automatisch“: Ob der Standort in Deutschland liegt, sagt der Warndienst. Fern von Deutschland wartet die App nicht darauf, sonst höchstens 4 Sekunden (vorher 15, wenn Bright Sky hing).
 - Luftfeuchtigkeit beim DWD: Die Vorhersage nennt nur den Taupunkt, `js/dwd.js` rechnet sie daraus.
+- Orte teilen oder sichern (`js/share.js`, Wunsch vom 02.01.2027): Link `#/orte/CODE` mit allen Orten, aber NIE „Mein Standort“. Gespeichert wird erst nach Antippen, vorhandene Orte bleiben unverändert. Jeder kann so einen Link schreiben, deshalb prüft `decodePlaces` jede Angabe.
+  Auf dem iPhone öffnet sich ein Link in Safari statt in der App auf dem Home-Bildschirm, deshalb nimmt auch das Suchfeld den Link an.
+- „Mein Standort“ heißt im Ausland nach dem nächsten Ort aus `data/towns/` (`nearestTown`, Wunsch vom 02.01.2027), ab 3 km mit „bei“. In Deutschland nennt der Warndienst die Gemeinde.
 - Später eintreffende Angaben zum Ort (Name, Höhe) nur über `amendPlace` speichern, nie die ganze Liste aus dem Arbeitsspeicher: Ist die App doppelt offen, gingen sonst Favoriten verloren (29.12.2026).
 - Tagesansicht: Vergangene Stunden sind eingeklappt, damit die Liste trotz Kurve bei „jetzt“ beginnt. Offene Stunden merkt sich
   `openHours`, weil die Ansicht jede Minute neu gezeichnet wird. Beim Wischen in der Kurve nur Linie und Werte tauschen (`pickHour`).
